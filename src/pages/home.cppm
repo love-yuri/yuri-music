@@ -64,8 +64,8 @@ public:
   void paint(SkCanvas *canvas) override;
 
 private:
-  Text *greeting_text{};                         // 标题
-  Text *subtitle_text{};                         // 子标题
+  Label *greeting_text{};                         // 标题
+  Label *subtitle_text{};                         // 子标题
   SectionHeader *recommend_header{};             // 推荐区标题
   std::vector<QuickCard *> recommendation_cards; // 推荐卡片
 };
@@ -87,18 +87,18 @@ private:
 };
 
 HomeContent::HomeContent(Widget *parent) :
-  Widget(parent), greeting_text(new Text("下午好", this)),
-  subtitle_text(new Text("发现适合现在聆听的音乐", this)),
+  Widget(parent), greeting_text(new Label("下午好", this)),
+  subtitle_text(new Label("发现适合现在聆听的音乐", this)),
   recommend_header(new SectionHeader("为你推荐", "查看全部", this)) {
   // 标题
   greeting_text->set_font_size(30);
   greeting_text->set_color(kHomeTitleColor);
-  greeting_text->set_alignment(Alignment::CenterLeft);
+  greeting_text->set_context_alignment(Alignment::CenterLeft);
 
   // 副标题
   subtitle_text->set_font_size(13);
   subtitle_text->set_color(kHomeSubtitleColor);
-  subtitle_text->set_alignment(Alignment::CenterLeft);
+  subtitle_text->set_context_alignment(Alignment::CenterLeft);
 
   recommendation_cards.push_back(new QuickCard("每日推荐", "根据收藏与最近播放生成", kIconRose, this));
   recommendation_cards.push_back(new QuickCard("沉浸工作", "轻节奏、低干扰的专注歌单", kIconBlue, this));

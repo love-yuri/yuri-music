@@ -45,14 +45,14 @@ LibraryPage::LibraryPage(Widget *const parent) : Border(parent) {
   auto *const content = new Widget(this);
   content->set_layout(new VBoxLayout(VerticalAlignment::Center));
 
-  auto *const title = new Text("音乐库", content);
-  title->set_alignment(Alignment::Center);
+  auto *const title = new Label("音乐库", content);
+  title->set_context_alignment(Alignment::Center);
   title->set_color(skia_colors::black);
   title->set_font_size(24.0f);
   title->set_preferred_height(38.0f);
 
-  auto *const subtitle = new Text("QQ 音乐个人资料", content);
-  subtitle->set_alignment(Alignment::Center);
+  auto *const subtitle = new Label("QQ 音乐个人资料", content);
+  subtitle->set_context_alignment(Alignment::Center);
   subtitle->set_color(ColorFromARGB(166, 58, 70, 88));
   subtitle->set_font_size(13.0f);
   subtitle->set_preferred_height(22.0f);

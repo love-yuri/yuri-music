@@ -82,9 +82,9 @@ private:
    */
   void seek(float ratio);
 
-  Text *elapsed_;           // 已播放时间
+  Label *elapsed_;           // 已播放时间
   PlayerSlider *slider_;    // 播放进度滑条
-  Text *total_;             // 总时长
+  Label *total_;             // 总时长
   double duration_ = 0.0;   // 当前歌曲时长
   int elapsed_seconds_ = 0; // 最近显示的已播放秒数
 };
@@ -214,8 +214,8 @@ void TransportTray::paint(SkCanvas *canvas) {
 }
 
 ProgressRow::ProgressRow(Widget *parent) :
-  Widget(parent), elapsed_(new Text("0:00", this)),
-  slider_(new PlayerSlider(PlayerSlider::Mode::Seek, this)), total_(new Text("", this)) {
+  Widget(parent), elapsed_(new Label("0:00", this)),
+  slider_(new PlayerSlider(PlayerSlider::Mode::Seek, this)), total_(new Label("", this)) {
   set_layout(new HBoxLayout);
   set_fixed_height(16.0f);
 
@@ -225,8 +225,8 @@ ProgressRow::ProgressRow(Widget *parent) :
     label->set_font_size(11.5f);
     label->set_color(kTextMuted);
   }
-  elapsed_->set_alignment(Alignment::CenterRight);
-  total_->set_alignment(Alignment::CenterLeft);
+  elapsed_->set_context_alignment(Alignment::CenterRight);
+  total_->set_context_alignment(Alignment::CenterLeft);
   slider_->set_margin(Insets(6.0f, 0.0f));
   slider_->set_preferred_width(180.0f);
   slider_->value_changed.connect<&ProgressRow::seek>(this);

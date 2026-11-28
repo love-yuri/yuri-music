@@ -105,7 +105,7 @@ public:
 
 private:
   SongTitle *title_;  // 曲名
-  Text *artist_;      // 歌手名
+  Label *artist_;      // 歌手名
   float opacity_ = 1; // 文字淡入透明度
 };
 
@@ -217,14 +217,14 @@ void SongTitle::paint(SkCanvas *canvas) {
 }
 
 SongLabels::SongLabels(Widget *parent) :
-  Widget(parent), title_(new SongTitle(this)), artist_(new Text("", this)) {
+  Widget(parent), title_(new SongTitle(this)), artist_(new Label("", this)) {
   auto *const rows = new VBoxLayout(VerticalAlignment::Center);
   rows->set_spacing(5.0f);
   set_layout(rows);
   set_preferred_width(0.0f);
 
   artist_->set_fixed_height(17.0f);
-  artist_->set_alignment(Alignment::TopLeft);
+  artist_->set_context_alignment(Alignment::TopLeft);
   artist_->set_font_size(12.5f);
   artist_->set_color(kTextSecondary);
 }

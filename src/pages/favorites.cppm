@@ -107,16 +107,16 @@ FavoritesPage::FavoritesPage(Widget *parent) :
   layout->set_spacing(8.0f);
   content->set_layout(layout);
 
-  const auto title = new Text("我喜欢", content);
+  const auto title = new Label("我喜欢", content);
   title->set_font_size(30);
   title->set_color(ColorFromARGB(255, 20, 26, 36));
-  title->set_alignment(Alignment::CenterLeft);
+  title->set_context_alignment(Alignment::CenterLeft);
   title->set_fixed_height(42.0f);
 
-  const auto subtitle = new Text("双击歌曲开始播放，列表会在滚动到底部时继续加载", content);
+  const auto subtitle = new Label("双击歌曲开始播放，列表会在滚动到底部时继续加载", content);
   subtitle->set_font_size(12.5f);
   subtitle->set_color(ColorFromARGB(170, 56, 68, 86));
-  subtitle->set_alignment(Alignment::CenterLeft);
+  subtitle->set_context_alignment(Alignment::CenterLeft);
   subtitle->set_fixed_height(24.0f);
 
   items_ = new ScrollArea(content);
