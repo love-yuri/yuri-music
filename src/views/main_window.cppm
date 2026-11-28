@@ -123,6 +123,7 @@ private:
   static constexpr auto kFavoritesSvg = "resources/svg/favorites.svg"; // 我喜欢图标路径
   static constexpr auto kRecentSvg = "resources/svg/recent.svg";       // 最近播放图标路径
   static constexpr auto kSettingsSvg = "resources/svg/settings.svg";   // 设置图标路径
+  static constexpr auto kRadioSvg = "resources/svg/radio.svg";         // 电台图标路径
 };
 
 MainWindow::MainWindow() : Window(1024, 700) {
@@ -214,6 +215,7 @@ void MainWindow::setup_navigation() {
   add_page("browse", "浏览", kBrowseSvg, *new pages::BrowsePage(pages));
   add_page("search", "搜索", kSearchSvg, *new pages::SearchPage(pages));
   add_page("library", "音乐库", kLibrarySvg, *new pages::LibraryPage(pages));
+  add_page("radio", "电台", kRadioSvg, *new pages::RadioPage(pages));
 
   auto *const favorites_page = new pages::FavoritesPage(pages);
   auto &playlist = player::playlist_player();
