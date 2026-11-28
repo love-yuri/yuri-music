@@ -59,15 +59,6 @@ public:
   /** 更新播放栏子控件和音量浮层的位置。 */
   void layout_children() override;
 
-protected:
-  /**
-   * 将本地坐标转换为入场动画中的子控件坐标。
-   * @param x 本地横坐标
-   * @param y 本地纵坐标
-   * @return 转换后的坐标
-   */
-  [[nodiscard]] SkPoint mouse_content_position(float x, float y) const override;
-
 private:
   /**
    * 更新曲目信息并显示播放栏。
@@ -96,6 +87,13 @@ private:
   /** 获取入场动画中的垂直偏移。 */
   [[nodiscard]] float slide_offset() const noexcept;
 
+  /**
+   * 更新入场动画进度，在绘制和命中检测中使用相同的内容位置。
+   * @param reveal 滑入与淡入进度
+   */
+  void set_reveal(float reveal) noexcept;
+
+  Widget *content_;                         // 随入场动画移动的控件容器
   TrackInfo *track_;                        // 左侧歌曲信息
   PlaybackControls *controls_;              // 中间播放控件
   VolumeSliderPopup *volume_popup_;         // 挂在根窗口上的音量浮层
@@ -104,17 +102,18 @@ private:
 };
 
 PlayerBar::PlayerBar(Widget *parent) :
-  Widget(parent), track_(new TrackInfo(this)), controls_(new PlaybackControls(this)),
+  Widget(parent), content_(new Widget(this)), track_(new TrackInfo(content_)),
+  controls_(new PlaybackControls(content_)),
   volume_popup_(new VolumeSliderPopup(root_widget())) {
   constexpr float kSidePadding = 34.0f;
   constexpr float kSidePreferredWidth = 48.0f;
-  auto *const actions = new PlayerActions(this);
+  auto *const actions = new PlayerActions(content_);
   // 两侧拥有相同的伸缩起点，中央播放键随窗口中线移动。
   track_->set_preferred_width(kSidePreferredWidth);
   actions->set_preferred_width(kSidePreferredWidth);
   track_->set_margin(Insets::from_left(kSidePadding));
   actions->set_margin(Insets::from_right(kSidePadding));
-  set_layout(new HBoxLayout);
+  content_->set_layout(new HBoxLayout);
   set_fixed_height(86.0f);
   set_visible(false);
 
@@ -131,7 +130,7 @@ PlayerBar::~PlayerBar() {
   auto &audio = player::bass24_player();
   audio.song_changed.disconnect(this);
   audio.state_changed.disconnect(this);
-  animation_manager->cancel(&reveal_);
+  animation_manager->cancel(this);
 }
 
 void PlayerBar::dismiss_volume_popup_at(const float x, const float y) const {
@@ -140,7 +139,7 @@ void PlayerBar::dismiss_volume_popup_at(const float x, const float y) const {
   }
   const auto origin = window_position();
   const auto button =
-    controls_->volume_button_bounds().makeOffset(origin.x(), origin.y() + slide_offset());
+    controls_->volume_button_bounds().makeOffset(origin.x(), origin.y() + content_->y());
   if (!button.contains(x, y)) {
     volume_popup_->set_visible(false);
     controls_->set_volume_popup_open(false);
@@ -149,7 +148,8 @@ void PlayerBar::dismiss_volume_popup_at(const float x, const float y) const {
 
 void PlayerBar::paint(SkCanvas *canvas) {
   constexpr float kRadius = 15.0f;
-  const auto panel = local_bounds().makeInset(14.0f, 6.0f);
+  const auto offset = content_->y();
+  const auto panel = local_bounds().makeInset(14.0f, 6.0f).makeOffset(0.0f, offset);
   if (panel.isEmpty()) return;
 
   draw_shadow(
@@ -160,7 +160,8 @@ void PlayerBar::paint(SkCanvas *canvas) {
     ColorFromARGB(24, 25, 36, 52)
   );
   canvas->drawRect(
-    SkRect::MakeWH(width(), 1.0f), PaintDesc { .color = ColorFromARGB(52, 42, 52, 68) }
+    SkRect::MakeXYWH(0.0f, offset, width(), 1.0f),
+    PaintDesc { .color = ColorFromARGB(52, 42, 52, 68) }
   );
   canvas->drawRoundRect(
     panel, kRadius, kRadius, PaintDesc { .color = ColorFromARGB(186, 255, 255, 255) }
@@ -185,8 +186,6 @@ void PlayerBar::paint(SkCanvas *canvas) {
 
 void PlayerBar::render(SkCanvas *canvas) {
   sync_playback_position();
-  canvas->save();
-  canvas->translate(0.0f, slide_offset());
   if (reveal_ < 1.0f) {
     canvas->saveLayerAlphaf(nullptr, reveal_);
   }
@@ -194,18 +193,14 @@ void PlayerBar::render(SkCanvas *canvas) {
   if (reveal_ < 1.0f) {
     canvas->restore();
   }
-  canvas->restore();
 }
 
 void PlayerBar::layout_children() {
+  content_->set_geometry(0.0f, slide_offset(), width(), height());
   Widget::layout_children();
   if (volume_popup_->visible()) {
     position_volume_popup();
   }
-}
-
-SkPoint PlayerBar::mouse_content_position(const float x, const float y) const {
-  return SkPoint::Make(x, y - slide_offset());
 }
 
 void PlayerBar::on_song_changed(const std::shared_ptr<const SongInfo> &song) {
@@ -214,7 +209,7 @@ void PlayerBar::on_song_changed(const std::shared_ptr<const SongInfo> &song) {
   controls_->reset_progress(song->duration_text());
   if (!visible()) {
     set_visible(true);
-    start_animation(reveal_, 1.0f, 350.0f, &reveal_, CubicBezier::EaseOut());
+    start_animation<&PlayerBar::set_reveal>(reveal_, 1.0f, 350.0f, CubicBezier::EaseOut());
   }
 }
 
@@ -267,6 +262,11 @@ SkPoint PlayerBar::window_position() const noexcept {
 
 float PlayerBar::slide_offset() const noexcept {
   return std::round((1.0f - reveal_) * height());
+}
+
+void PlayerBar::set_reveal(const float reveal) noexcept {
+  reveal_ = reveal;
+  content_->set_y(slide_offset());
 }
 
 } // namespace components
