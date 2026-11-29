@@ -117,6 +117,7 @@ private:
   std::unordered_map<std::string_view, components::MenuButton *> menu_buttons_; // 导航按钮集合
 
   static constexpr auto kHomeSvg = "resources/svg/home.svg";           // 首页图标路径
+  static constexpr auto kRecommendSvg = "resources/svg/recommend.svg"; // 推荐图标路径
   static constexpr auto kBrowseSvg = "resources/svg/browse.svg";       // 浏览图标路径
   static constexpr auto kSearchSvg = "resources/svg/search.svg";       // 搜索图标路径
   static constexpr auto kLibrarySvg = "resources/svg/library.svg";     // 音乐库图标路径
@@ -212,6 +213,7 @@ void MainWindow::setup_navigation() {
   auto *const pages = &navigation_->pages();
   pages->page_changed.connect<&MainWindow::on_page_changed>(this);
   add_page("home", "首页", kHomeSvg, *new pages::HomePage(pages));
+  add_page("recommend", "推荐", kRecommendSvg, *new pages::RecommendPage(pages));
   add_page("browse", "浏览", kBrowseSvg, *new pages::BrowsePage(pages));
   add_page("search", "搜索", kSearchSvg, *new pages::SearchPage(pages));
   add_page("library", "音乐库", kLibrarySvg, *new pages::LibraryPage(pages));

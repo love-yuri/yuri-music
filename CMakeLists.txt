@@ -14,6 +14,7 @@ file(GLOB CXX_MODULES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tools/*.cppm
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pages/*.cppm
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pages/radio/*.cppm
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pages/recommend/*.cppm
     ${CMAKE_CURRENT_SOURCE_DIR}/src/models/*.cppm
     ${CMAKE_CURRENT_SOURCE_DIR}/src/store/*.cppm
     ${CMAKE_CURRENT_SOURCE_DIR}/src/player/*.cppm
