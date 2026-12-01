@@ -84,7 +84,7 @@ void RecommendPage::setup_ui() {
       thread_manager->addTask([mid = song.album.mid, image] {
         const auto image_url = qqmusic_api::album::get_album_cover(300, mid);
         const auto image_data = curl::get(image_url).value();
-        image->load_from_uri(image_url, image_data);
+        image->load_from_data(image_data.data(), image_data.size());
       });
 
       // button
