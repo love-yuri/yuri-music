@@ -2,12 +2,6 @@
 // Created by yuri on 2026/2/1.
 //
 
-module;
-#ifdef __linux__
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
-#endif
-
 export module main_window;
 
 import components;
@@ -54,11 +48,6 @@ public:
   /** 窗口销毁时停止播放。 */
   ~MainWindow() override;
 
-#ifdef __linux__
-  /** 显示主窗口，并处理关窗转后台、托盘恢复与退出。 */
-  void show();
-#endif
-
   /**
    * 渲染窗口背景和子控件。
    *
@@ -70,6 +59,11 @@ public:
   void layout_children() override;
 
 protected:
+#ifdef __linux__
+  /** 托盘可用时隐藏主窗口，并取消原生关窗请求。 */
+  bool on_close_requested() override;
+#endif
+
   /**
    * 将窗口级点击交给播放栏处理浮层关闭。
    *
@@ -82,9 +76,6 @@ private:
 #ifdef __linux__
   /** 在主线程响应托盘双击，恢复隐藏的窗口或请求焦点。 */
   void activate_from_tray();
-
-  /** 在主线程请求结束窗口循环和后台循环。 */
-  void quit_from_tray();
 #endif
 
   /** 创建侧栏和各个页面，并绑定导航按钮。 */
@@ -110,8 +101,8 @@ private:
   NavigationView *navigation_ = nullptr;        // 侧栏和页面容器
   components::PlayerBar *player_bar_ = nullptr; // 底部播放栏
 #ifdef __linux__
-  bool hidden_to_tray_ = false; // 主窗口是否隐藏到托盘
-  bool quit_requested_ = false; // 是否从托盘请求退出
+  std::optional<LinuxTray> tray_; // 应用运行期间的系统托盘
+  bool hidden_to_tray_ = false;   // 主窗口是否隐藏到托盘
 #endif
 
   std::unordered_map<std::string_view, components::MenuButton *> menu_buttons_; // 导航按钮集合
@@ -142,52 +133,43 @@ MainWindow::MainWindow() : Window(1024, 700) {
 
   // 注入组件
   injector.addSingleton(player_bar_);
+
+#ifdef __linux__
+  tray_.emplace(
+    [this] { ui::dispatcher.post([this] { activate_from_tray(); }); },
+    [this] { ui::dispatcher.post([this] { close(); }); }
+  );
+#endif
 }
 
 MainWindow::~MainWindow() {
+#ifdef __linux__
+  webview2::request_login_shutdown();
+  tray_.reset();
+#endif
   player::bass24_player().stop();
 }
 
 #ifdef __linux__
-void MainWindow::show() {
-  const LinuxTray tray(
-    [this] { ui::dispatcher.post([this] { activate_from_tray(); }); },
-    [this] { ui::dispatcher.post([this] { quit_from_tray(); }); }
-  );
-
-  while (!quit_requested_) {
-    glfwSetWindowShouldClose(window_, GLFW_FALSE);
-    Window::show();
-    if (quit_requested_ || !tray.registered()) {
-      break;
-    }
-
-    hidden_to_tray_ = true;
-    glfwHideWindow(window_);
-    // 隐藏时继续处理播放任务，双击托盘后才重新进入渲染循环。
-    while (hidden_to_tray_ && !quit_requested_) {
-      ui::dispatcher.processPending();
-      if (hidden_to_tray_ && !quit_requested_) {
-        glfwWaitEvents();
-      }
-    }
+bool MainWindow::on_close_requested() {
+  if (!tray_->registered()) {
+    return true;
   }
-  webview2::request_login_shutdown();
+  hidden_to_tray_ = true;
+  hide();
+  return false;
 }
 
 void MainWindow::activate_from_tray() {
+  if (should_close()) {
+    return;
+  }
   if (hidden_to_tray_) {
     hidden_to_tray_ = false;
-  } else if (!quit_requested_) {
-    glfwFocusWindow(window_);
+    show();
+  } else {
+    focus();
   }
-}
-
-void MainWindow::quit_from_tray() {
-  quit_requested_ = true;
-  glfwSetWindowShouldClose(window_, GLFW_TRUE);
-  // 渲染循环处理任务后可能再等待一次事件，唤醒它以便检查退出标记。
-  glfwPostEmptyEvent();
 }
 #endif
 
