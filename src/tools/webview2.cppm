@@ -246,17 +246,7 @@ void apply_captured_cookie(
   file.write(cookie.data(), static_cast<std::streamsize>(cookie.size()));
   file.close();
 
-  qqmusic_api_config.cookie = cookie;
-  qqmusic_api_config.has_login = true;
-
-  if (auto it = cookies.find("uin"); it != cookies.end()) {
-    qqmusic_api_config.qq.clear();
-    for (const char ch : it->second) {
-      if (std::isdigit(static_cast<unsigned char>(ch))) {
-        qqmusic_api_config.qq.push_back(ch);
-      }
-    }
-  }
+  qqmusic_session.set_cookie(cookie);
 
   yuri::info("QQ 音乐登录 cookie 已保存到 cookie.txt");
 }

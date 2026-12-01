@@ -55,9 +55,6 @@ public:
    */
   void render(SkCanvas *canvas) final;
 
-  /** 更新主内容区域的位置。 */
-  void layout_children() override;
-
 protected:
 #ifdef __linux__
   /** 托盘可用时隐藏主窗口，并取消原生关窗请求。 */
@@ -119,6 +116,7 @@ private:
 };
 
 MainWindow::MainWindow() : Window(1024, 700) {
+  set_layout(new VBoxLayout());
   main_area_ = new Widget(this);
   main_area_->set_layout(new VBoxLayout());
   navigation_ = new NavigationView(main_area_);
@@ -172,11 +170,6 @@ void MainWindow::activate_from_tray() {
   }
 }
 #endif
-
-void MainWindow::layout_children() {
-  main_area_->set_geometry(local_bounds());
-  Widget::layout_children();
-}
 
 void MainWindow::on_mouse_left_released(const float mouse_x, const float mouse_y) {
   player_bar_->dismiss_volume_popup_at(mouse_x, mouse_y);

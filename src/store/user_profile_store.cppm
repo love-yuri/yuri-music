@@ -66,25 +66,24 @@ private:
 void UserProfileStore::reload() noexcept {
   thread_manager->addTask([this] {
     try {
-      qqmusic_api_config.loginFromFile();
+      qqmusic_session.login_from_file();
       // ReSharper disable once CppTooWideScopeInitStatement
       const auto user_info = qqmusic_api::user::get_user_info();
       if (user_info.code == 0 && user_info.subcode == 0) {
-        qqmusic_api_config.has_login = true;
         logged_in = true;
         display_name = displayNameFrom(user_info);
         avatar_url = user_info.data.creator.headpic;
         status_text = "";
       } else {
-        qqmusic_api_config.has_login = false;
         status_text = "登录状态已失效，请重新登录";
       }
     } catch (const std::exception &e) {
-      qqmusic_api_config.has_login = false;
       status_text = "登录状态验证失败，请稍后重试";
       yuri::warn("验证 QQ 音乐登录状态失败: {}", e.what());
     }
-    ui::dispatcher.post([this] { status_changed.emit(); });
+    ui::dispatcher.post([this] {
+      status_changed.emit();
+    });
   });
 }
 
