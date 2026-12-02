@@ -17,7 +17,7 @@ public:
    * @param database 保存缓存索引的数据库，需在缓存中心的生命周期内保持打开
    * @param directory 保存音频文件的目录
    */
-  explicit SongCache(sqlite::Database &database, const fs::path &directory);
+  explicit SongCache(sqlite::Database *database, const fs::path &directory);
 
   /**
    * 查找指定音源格式的缓存。
@@ -38,7 +38,7 @@ public:
   store(std::string_view mid, const SongFileFormat &format, std::string_view url) const;
 
 private:
-  sqlite::Database &database_; // 歌曲缓存索引
+  sqlite::Database *database_; // 歌曲缓存索引
   fs::path directory_;         // 音频缓存目录的绝对路径
 };
 
@@ -58,14 +58,14 @@ std::string encode_key(const std::string_view key) {
   return encoded;
 }
 
-SongCache::SongCache(sqlite::Database &database, const fs::path &directory) :
+SongCache::SongCache(sqlite::Database *database, const fs::path &directory) :
   database_(database), directory_(fs::absolute(directory)) {
   // 先创建缓存目录
   fs::create_directory(directory_);
 }
 
 fs::path SongCache::find(const std::string &mid, const SongFileFormat &format) const {
-  const auto file_name = database_.query_text(
+  const auto file_name = database_->query_text(
     "SELECT file_name FROM song_cache WHERE mid = ? AND format = ?", { mid, format.e }
   );
 
@@ -88,7 +88,7 @@ fs::path SongCache::store(
     return {};
   }
 
-  database_.execute(
+  database_->execute(
     "INSERT INTO song_cache (mid, format, file_name) VALUES (?, ?, ?) "
     "ON CONFLICT (mid, format) DO UPDATE SET file_name = excluded.file_name",
     { mid, format.e, std::string_view(file_name) }
@@ -99,9 +99,12 @@ fs::path SongCache::store(
 /**
  * 全局缓存
  */
-export SongCache &song_cache() {
-  static SongCache instance { sqlite::database(), "cache" };
-  return instance;
+export SongCache* instance() {
+  using namespace sqlite;
+  static SongCache instance { yuri_music_db, "cache" };
+  return &instance;
 }
+
+export SongCache* song_cache = instance();
 
 } // namespace player

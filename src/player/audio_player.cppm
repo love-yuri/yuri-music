@@ -152,7 +152,7 @@ std::vector<SongFileFormat> preferred_formats(const SongInfo &info) {
 std::optional<std::pair<AudioSource, SongFileFormat>> resolve_source(const SongInfo &song) {
   const auto formats = preferred_formats(song);
   for (const auto &format : formats) {
-    if (auto path = song_cache().find(song.mid, format); !path.empty()) {
+    if (auto path = song_cache->find(song.mid, format); !path.empty()) {
       return std::pair { AudioSource(std::move(path)), format };
     }
   }
@@ -179,7 +179,7 @@ void AudioPlayer::play_song_auto(const SongInfo &song_info) {
         play_song(song, std::move(source));
       });
       if (const auto *url = std::get_if<std::string>(&source)) {
-        static_cast<void>(song_cache().store(song.mid, format, *url));
+        static_cast<void>(song_cache->store(song.mid, format, *url));
       }
     } catch (const std::exception &error) {
       yuri::warn("处理歌曲音源失败（{}）: {}", song.title, error.what());

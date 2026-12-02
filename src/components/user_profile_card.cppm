@@ -119,12 +119,12 @@ UserProfileCard::UserProfileCard(const bool compact, Widget *parent) :
     set_min_height(206.0f);
   }
 
-  user_profile_store.status_changed.connect<&UserProfileCard::updateTextNodes>(this);
+  user_profile_store->status_changed.connect<&UserProfileCard::updateTextNodes>(this);
   updateTextNodes();
 }
 
 UserProfileCard::~UserProfileCard() {
-  user_profile_store.status_changed.disconnect(this);
+  user_profile_store->status_changed.disconnect(this);
 }
 
 void UserProfileCard::layout_children() {
@@ -174,12 +174,12 @@ void UserProfileCard::paint(SkCanvas *canvas) {
 
 void UserProfileCard::updateTextNodes() {
   const std::string_view name =
-    user_profile_store.loggedIn() ? user_profile_store.displayName() : "未登录";
+    user_profile_store->loggedIn() ? user_profile_store->displayName() : "未登录";
 
   name_text.set_text(name);
-  status_text.set_text(user_profile_store.status());
+  status_text.set_text(user_profile_store->status());
   avatar_text.set_text(avatarLabel());
-  loadAvatarImage(user_profile_store.avatarUrl());
+  loadAvatarImage(user_profile_store->avatarUrl());
 }
 
 void UserProfileCard::loadAvatarImage(const std::string_view url) {
@@ -222,11 +222,11 @@ void UserProfileCard::drawAvatar(SkCanvas *canvas, const SkRect &rect) {
   SkPaint avatar;
   avatar.setAntiAlias(true);
   avatar.setColor(
-    user_profile_store.loggedIn() ? kProfileAvatarBg : ColorFromARGB(255, 128, 140, 156)
+    user_profile_store->loggedIn() ? kProfileAvatarBg : ColorFromARGB(255, 128, 140, 156)
   );
   canvas->drawCircle(rect.centerX(), rect.centerY(), rect.width() * 0.5f, avatar);
 
-  if (user_profile_store.loggedIn() && drawAvatarImage(canvas, rect)) {
+  if (user_profile_store->loggedIn() && drawAvatarImage(canvas, rect)) {
     return;
   }
 
@@ -264,8 +264,8 @@ std::string firstUtf8Char(const std::string_view text) {
 }
 
 std::string avatarLabel() {
-  if (!user_profile_store.loggedIn()) {
+  if (!user_profile_store->loggedIn()) {
     return "未";
   }
-  return firstUtf8Char(user_profile_store.displayName());
+  return firstUtf8Char(user_profile_store->displayName());
 }

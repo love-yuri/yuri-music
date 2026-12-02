@@ -65,7 +65,7 @@ LibraryPage::LibraryPage(Widget *const parent) : Border(parent) {
   login_button_ = new Button("登录 QQ 音乐", content);
   login_button_->set_horizontal_alignment(HorizontalAlignment::Center);
   login_button_->set_preferred_size(180.0f, 44.0f);
-  const ButtonStyle login_style {
+  constexpr ButtonStyle login_style {
     .background = 0xff1fb961,
     .foreground = skia_colors::white,
     .border_width = 0.0f,
@@ -79,17 +79,17 @@ LibraryPage::LibraryPage(Widget *const parent) : Border(parent) {
   // Signal 不持有回调对象，保留静态函数指针供按钮使用。
   static auto login_clicked = &open_qq_music_login;
   login_button_->clicked.connect(login_clicked);
-  store::user_profile_store.status_changed.connect<&LibraryPage::update_login_button_text>(this);
+  store::user_profile_store->status_changed.connect<&LibraryPage::update_login_button_text>(this);
   update_login_button_text();
 }
 
 LibraryPage::~LibraryPage() {
-  store::user_profile_store.status_changed.disconnect(this);
+  store::user_profile_store->status_changed.disconnect(this);
 }
 
 void LibraryPage::update_login_button_text() const {
   const auto &profile = store::user_profile_store;
-  login_button_->set_text(profile.loggedIn() ? "刷新个人信息" : "登录 QQ 音乐");
+  login_button_->set_text(profile->loggedIn() ? "刷新个人信息" : "登录 QQ 音乐");
 }
 
 } // namespace pages
@@ -97,6 +97,6 @@ void LibraryPage::update_login_button_text() const {
 void open_qq_music_login() {
   thread_manager->addTask([] {
     webview2::launch_qq_music_login();
-    store::user_profile_store.reload();
+    store::user_profile_store->reload();
   });
 }

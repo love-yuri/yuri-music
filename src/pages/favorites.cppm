@@ -121,14 +121,14 @@ FavoritesPage::FavoritesPage(Widget *parent) :
 
   items_ = new ScrollArea(content);
   items_->scroll_changed.connect<&FavoritesPage::on_scroll_changed>(this);
-  store::user_profile_store.status_changed.connect<&FavoritesPage::load_more>(this);
+  store::user_profile_store->status_changed.connect<&FavoritesPage::load_more>(this);
   song_context_menu_->item_clicked.connect<&FavoritesPage::on_song_context_menu_item_clicked>(this);
   bass24_player().song_changed.connect<&FavoritesPage::on_current_song_changed>(this);
 }
 
 FavoritesPage::~FavoritesPage() {
   song_context_menu_->item_clicked.disconnect(this);
-  store::user_profile_store.status_changed.disconnect(this);
+  store::user_profile_store->status_changed.disconnect(this);
   bass24_player().song_changed.disconnect(this);
 }
 

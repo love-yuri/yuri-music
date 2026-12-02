@@ -64,6 +64,7 @@ private:
 };
 
 void UserProfileStore::reload() noexcept {
+  yuri::info("reload user profile store");
   thread_manager->addTask([this] {
     try {
       qqmusic_session.login_from_file();
@@ -87,6 +88,15 @@ void UserProfileStore::reload() noexcept {
   });
 }
 
-export UserProfileStore user_profile_store;
+/**
+ * 单例
+ */
+UserProfileStore* instance() {
+  static UserProfileStore instance;
+  instance.reload();
+  return &instance;
+}
+
+export UserProfileStore* user_profile_store = instance();
 
 } // namespace store
