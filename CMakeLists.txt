@@ -8,6 +8,7 @@ project(yuri-music LANGUAGES C CXX)
 # 收集模块文件
 file(GLOB CXX_MODULES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cppm
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/reflection/*.ixx
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/*.cppm
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/*.cppm
     ${CMAKE_CURRENT_SOURCE_DIR}/src/controls/player_bar/*.cppm

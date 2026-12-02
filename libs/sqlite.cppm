@@ -7,6 +7,7 @@ module;
 export module sqlite;
 
 import std;
+import struct_reflection;
 
 namespace sqlite {
 
@@ -17,11 +18,16 @@ export using Value =
 export class Database {
 public:
   /**
-   * 打开或创建项目数据库，首次初始化时执行 SQL 脚本。
+   * 打开或创建项目数据库，版本低于目标时执行 SQL 脚本。
    * @param file 数据库文件路径
-   * @param init_script 设置 PRAGMA user_version 的初始化 SQL 文本
+   * @param init_script 创建或升级表并设置 PRAGMA user_version 的 SQL 文本
+   * @param schema_version 目标数据库版本
    */
-  explicit Database(const std::filesystem::path &file, std::string_view init_script);
+  explicit Database(
+    const std::filesystem::path &file,
+    std::string_view init_script,
+    std::int64_t schema_version = 1
+  );
 
   /**
    * 执行一条无结果的 SQL 语句。
@@ -54,16 +60,34 @@ public:
   [[nodiscard]] std::optional<std::int64_t>
   query_integer(std::string_view sql, std::initializer_list<Value> values = {}) const;
 
+  /**
+   * 按结果列名填充聚合结构体，列名可用 SQL AS 指定。
+   * 支持整数、double、std::string、std::vector<std::byte> 及其 std::optional。
+   * 缺失或重复的匹配列、类型不匹配或不可空成员收到 SQL NULL 时抛出异常。
+   * @tparam T 包含至少一个可映射成员的聚合结构体
+   * @param sql 查询语句
+   * @param values 按占位符顺序绑定的参数
+   * @return 第一行，无结果时为 std::nullopt
+   */
+  template <class T>
+  [[nodiscard]] std::optional<T>
+  query_one(std::string_view sql, std::initializer_list<Value> values = {}) const;
+
+  /**
+   * 按 query_one 的列映射规则读取所有结果行。
+   * @tparam T 包含至少一个可映射成员的聚合结构体
+   * @param sql 查询语句
+   * @param values 按占位符顺序绑定的参数
+   * @return 按查询顺序排列的结构体列表
+   */
+  template <class T>
+  [[nodiscard]] std::vector<T>
+  query_all(std::string_view sql, std::initializer_list<Value> values = {}) const;
+
 private:
   std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> connection_; // SQLite 连接
   mutable std::mutex mutex_;                                         // 串行化连接操作
 };
-
-/**
- * 首次访问时打开当前工作目录下的 yuri-music.db，初始化时执行内置 SQL。
- * @return 项目共用的数据库连接
- */
-export Database &database();
 
 /**
  * 检查 SQLite 操作结果。
@@ -167,19 +191,190 @@ bool step_row(sqlite3_stmt *const statement) {
   return false;
 }
 
-Database::Database(const std::filesystem::path &file, const std::string_view init_script) :
-  connection_(open_connection(file)) {
-  if (query_integer("PRAGMA user_version") != 0) {
+/**
+ * 执行查询并尝试读取第一行。没有结果列的语句在执行前报错。
+ * @param statement SQLite 语句
+ * @return 是否取得第一行
+ */
+bool step_query(sqlite3_stmt *const statement) {
+  if (sqlite3_column_count(statement) == 0) {
+    throw std::invalid_argument("SQL 查询没有结果列");
+  }
+  return step_row(statement);
+}
+
+/**
+ * 复制当前行的文本列。调用方负责处理 SQL NULL。
+ * @param statement SQLite 语句
+ * @param index 从 0 开始的列序号
+ * @return 持有文本副本的字符串
+ */
+std::string read_text(sqlite3_stmt *const statement, const int index) {
+  const auto *const data = sqlite3_column_text(statement, index);
+  if (!data) {
+    auto *const connection = sqlite3_db_handle(statement);
+    check_result(sqlite3_errcode(connection), connection);
+    return {};
+  }
+  const auto size = static_cast<std::size_t>(sqlite3_column_bytes(statement, index));
+  return { reinterpret_cast<const char *>(data), size };
+}
+
+/**
+ * 复制当前行的 BLOB 列。
+ * @param statement SQLite 语句
+ * @param index 从 0 开始的列序号
+ * @return 持有二进制副本的字节数组
+ */
+std::vector<std::byte> read_blob(sqlite3_stmt *const statement, const int index) {
+  const auto *const data = static_cast<const std::byte *>(sqlite3_column_blob(statement, index));
+  if (!data) {
+    auto *const connection = sqlite3_db_handle(statement);
+    if (sqlite3_errcode(connection) == SQLITE_NOMEM) {
+      check_result(SQLITE_NOMEM, connection);
+    }
+    return {};
+  }
+  return { data, data + sqlite3_column_bytes(statement, index) };
+}
+
+/**
+ * 按结构体成员名定位结果列，允许查询返回额外的列。
+ * @tparam N 成员数量
+ * @param statement SQLite 语句
+ * @param names 结构体成员名
+ * @return 按成员顺序排列的列序号
+ */
+template <std::size_t N>
+std::array<int, N>
+find_columns(sqlite3_stmt *const statement, const std::array<std::string_view, N> &names) {
+  std::array<int, N> columns;
+  columns.fill(-1);
+  for (int column = 0; column < sqlite3_column_count(statement); ++column) {
+    const char *const name = sqlite3_column_name(statement, column);
+    if (!name) {
+      check_result(SQLITE_NOMEM, sqlite3_db_handle(statement));
+    }
+    const auto field = std::ranges::find(names, std::string_view(name));
+    if (field == names.end()) {
+      continue;
+    }
+    auto &index = columns[field - names.begin()];
+    if (index != -1) {
+      throw std::invalid_argument(std::format("SQLite 查询结果包含重复列 '{}'", *field));
+    }
+    index = column;
+  }
+  for (std::size_t i = 0; i < N; ++i) {
+    if (columns[i] == -1) {
+      throw std::invalid_argument(std::format("SQLite 查询结果缺少列 '{}'", names[i]));
+    }
+  }
+  return columns;
+}
+
+/**
+ * 检查 SQLite 整数是否可以用目标类型表示。
+ * @tparam T 目标整数类型
+ * @param value SQLite 整数值
+ * @return 是否可以无损转换
+ */
+template <std::integral T>
+bool integer_fits(const std::int64_t value) {
+  if constexpr (std::numeric_limits<T>::digits >= std::numeric_limits<std::int64_t>::digits) {
+    return std::is_signed_v<T> || value >= 0;
+  } else {
+    return value >= static_cast<std::int64_t>(std::numeric_limits<T>::lowest())
+           && value <= static_cast<std::int64_t>(std::numeric_limits<T>::max());
+  }
+}
+
+template <class T>
+constexpr bool kIsOptional = false; // 普通成员不接受 SQL NULL
+
+template <class T>
+constexpr bool kIsOptional<std::optional<T>> = true; // 可空成员接受 SQL NULL
+
+/**
+ * 按成员类型读取当前行的对应列。
+ * @tparam T 成员类型
+ * @param statement SQLite 语句
+ * @param index 从 0 开始的列序号
+ * @param name 列名，用于报告转换错误
+ * @return 已转换的成员值
+ */
+template <class T>
+T read_field(sqlite3_stmt *const statement, const int index, const std::string_view name) {
+  const int type = sqlite3_column_type(statement, index);
+  if constexpr (kIsOptional<T>) {
+    if (type == SQLITE_NULL) {
+      return std::nullopt;
+    }
+    return read_field<typename T::value_type>(statement, index, name);
+  } else if constexpr (std::integral<T>) {
+    if (type == SQLITE_INTEGER) {
+      const auto value = sqlite3_column_int64(statement, index);
+      if (!integer_fits<T>(value)) {
+        throw std::out_of_range(std::format("SQLite 列 '{}' 的整数值超出成员范围", name));
+      }
+      return static_cast<T>(value);
+    }
+  } else if constexpr (std::same_as<T, double>) {
+    if (type == SQLITE_FLOAT || type == SQLITE_INTEGER) {
+      return sqlite3_column_double(statement, index);
+    }
+  } else if constexpr (std::same_as<T, std::string>) {
+    if (type == SQLITE_TEXT) {
+      return read_text(statement, index);
+    }
+  } else if constexpr (std::same_as<T, std::vector<std::byte>>) {
+    if (type == SQLITE_BLOB) {
+      return read_blob(statement, index);
+    }
+  } else {
+    static_assert(false, "SQLite 查询结构体中存在不支持的成员类型");
+  }
+  throw std::runtime_error(std::format("SQLite 列 '{}' 的类型与结构体成员不匹配", name));
+}
+
+/**
+ * 按成员声明顺序用当前行构造结构体。
+ * @tparam T 结构体类型
+ * @tparam I 成员序号
+ * @param statement SQLite 语句
+ * @param columns 按成员顺序排列的列序号
+ * @param members 用于展开的成员序号序列
+ * @return 映射后的结构体
+ */
+template <class T, std::size_t... I>
+T read_struct(
+  sqlite3_stmt *const statement,
+  const std::array<int, sizeof...(I)> &columns,
+  [[maybe_unused]] std::index_sequence<I...> members
+) {
+  using Members = decltype(yuri::reflection::tie(std::declval<T &>()));
+  constexpr auto &names = yuri::reflection::get_names<T>;
+  return T { read_field<std::remove_cvref_t<std::tuple_element_t<I, Members>>>(
+    statement, columns[I], names[I]
+  )... };
+}
+
+Database::Database(
+  const std::filesystem::path &file,
+  const std::string_view init_script,
+  const std::int64_t schema_version
+) : connection_(open_connection(file)) {
+  if (query_integer("PRAGMA user_version") >= schema_version) {
     return;
   }
 
-  // 取得写锁后再次检查版本，避免两个进程同时初始化。
+  // 取得写锁后再次检查版本，避免两个进程同时升级。
   execute_script("BEGIN IMMEDIATE");
   try {
-    if (query_integer("PRAGMA user_version") == 0) {
+    if (query_integer("PRAGMA user_version") < schema_version) {
       execute_script(init_script);
-      if (query_integer("PRAGMA user_version") == 0) {
-        throw std::runtime_error("SQLite 初始化脚本未设置数据库版本");
+      if (query_integer("PRAGMA user_version") < schema_version) {
+        throw std::runtime_error("SQLite 初始化脚本未设置目标数据库版本");
       }
     }
     execute_script("COMMIT");
@@ -219,14 +414,7 @@ Database::query_text(const std::string_view sql, const std::initializer_list<Val
   if (!step_row(statement.get()) || sqlite3_column_type(statement.get(), 0) == SQLITE_NULL) {
     return std::nullopt;
   }
-  const auto *const data = sqlite3_column_text(statement.get(), 0);
-  if (!data) {
-    check_result(sqlite3_errcode(connection_.get()), connection_.get());
-    return std::nullopt;
-  }
-  return std::string(
-    reinterpret_cast<const char *>(data), sqlite3_column_bytes(statement.get(), 0)
-  );
+  return read_text(statement.get(), 0);
 }
 
 std::optional<std::int64_t> Database::query_integer(
@@ -241,7 +429,46 @@ std::optional<std::int64_t> Database::query_integer(
   return sqlite3_column_int64(statement.get(), 0);
 }
 
-Database &database() {
+template <class T>
+std::optional<T>
+Database::query_one(const std::string_view sql, const std::initializer_list<Value> values) const {
+  constexpr auto &names = yuri::reflection::get_names<T>;
+  static_assert(!names.empty(), "SQLite 查询需要包含成员的结构体");
+  const std::lock_guard lock(mutex_);
+  const auto statement = prepare(connection_.get(), sql, values);
+  const bool has_row = step_query(statement.get());
+  const auto columns = find_columns(statement.get(), names);
+  if (!has_row) {
+    return std::nullopt;
+  }
+  return read_struct<T>(statement.get(), columns, std::make_index_sequence<names.size()> {});
+}
+
+template <class T>
+std::vector<T>
+Database::query_all(const std::string_view sql, const std::initializer_list<Value> values) const {
+  constexpr auto &names = yuri::reflection::get_names<T>;
+  static_assert(!names.empty(), "SQLite 查询需要包含成员的结构体");
+  const std::lock_guard lock(mutex_);
+  const auto statement = prepare(connection_.get(), sql, values);
+  bool has_row = step_query(statement.get());
+  const auto columns = find_columns(statement.get(), names);
+  std::vector<T> rows;
+  while (has_row) {
+    rows.push_back(
+      read_struct<T>(statement.get(), columns, std::make_index_sequence<names.size()> {})
+    );
+    has_row = step_row(statement.get());
+  }
+  return rows;
+}
+
+/**
+ * 打开并返回项目共用的数据库连接。
+ * @return 项目数据库连接
+ */
+Database *instance() {
+  constexpr std::int64_t kSchemaVersion = 2; // 新增用户表后的数据库版本
   constexpr std::string_view kInitScript = R"sql(
 CREATE TABLE IF NOT EXISTS song_cache (
   mid TEXT NOT NULL,
@@ -250,10 +477,20 @@ CREATE TABLE IF NOT EXISTS song_cache (
   PRIMARY KEY (mid, format)
 ) WITHOUT ROWID;
 
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS user (
+    qq          TEXT    PRIMARY KEY,              -- QQ 号
+    cookie      TEXT    NOT NULL DEFAULT '',
+    nick_name   TEXT    NOT NULL DEFAULT '',
+    avatar_url  TEXT    NOT NULL DEFAULT '',
+    expires_at  INTEGER NOT NULL                  -- 有效期时间（Unix 时间戳，秒）
+);
+
+PRAGMA user_version = 2;
 )sql";
-  static Database instance("yuri-music.db", kInitScript); // 项目数据库服务
-  return instance;
+  static Database instance("yuri-music.db", kInitScript, kSchemaVersion); // 项目数据库服务
+  return &instance;
 }
+
+export Database *yuri_music_db = instance(); // 项目数据库连接
 
 } // namespace sqlite

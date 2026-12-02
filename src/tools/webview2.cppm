@@ -14,8 +14,8 @@ module;
 export module webview2;
 
 import std;
+import store;
 import yuri.core;
-import qq_music_api;
 
 std::atomic_bool login_window_open = false; // 登录窗口是否已打开
 
@@ -32,16 +32,6 @@ bool has_qq_music_login_cookie(const std::map<std::string, std::string> &cookies
  * @return 序列化后的 Cookie 头内容。
  */
 std::string serialize_cookies(const std::map<std::string, std::string> &cookies);
-
-/**
- * 保存捕获到的 QQ 音乐 cookie，并同步到 qq_music_api 全局配置。
- * @param cookie 序列化后的 Cookie 头内容。
- * @param cookies 捕获的 cookie 集合。
- */
-void apply_captured_cookie(
-  const std::string &cookie,
-  const std::map<std::string, std::string> &cookies
-);
 
 #ifdef _WIN32
 
@@ -233,24 +223,6 @@ std::string serialize_cookies(const std::map<std::string, std::string> &cookies)
   return result;
 }
 
-void apply_captured_cookie(
-  const std::string &cookie,
-  const std::map<std::string, std::string> &cookies
-) {
-  std::ofstream file("cookie.txt", std::ios::binary | std::ios::trunc);
-  if (!file.is_open()) {
-    yuri::error("保存 QQ 音乐 cookie 失败: 无法打开 cookie.txt");
-    return;
-  }
-
-  file.write(cookie.data(), static_cast<std::streamsize>(cookie.size()));
-  file.close();
-
-  qqmusic_session.set_cookie(cookie);
-
-  yuri::info("QQ 音乐登录 cookie 已保存到 cookie.txt");
-}
-
 #ifdef _WIN32
 
 std::string wide_to_utf8(const wchar_t *const value) {
@@ -334,11 +306,10 @@ void request_cookie_capture(const HWND hwnd, const std::shared_ptr<WebViewWindow
         }
 
         const auto cookie = serialize_cookies(cookies);
-        if (cookie.empty()) {
+        if (!store::save_login_cookie(cookie)) {
           return S_OK;
         }
 
-        apply_captured_cookie(cookie, cookies);
         state->cookie_saved = true;
         KillTimer(hwnd, kCookieCaptureTimerId);
         return S_OK;
@@ -600,11 +571,10 @@ void on_cookie_captured(
   }
 
   const auto cookie = serialize_cookies(cookies);
-  if (cookie.empty()) {
+  if (!store::save_login_cookie(cookie)) {
     return;
   }
 
-  apply_captured_cookie(cookie, cookies);
   state->cookie_saved = true;
   close_login_window(state);
 }
