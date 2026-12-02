@@ -6,21 +6,10 @@ include(libs/pixel-journey/cmake/cxx_modules.cmake)
 project(yuri-music LANGUAGES C CXX)
 
 # 收集模块文件
-file(GLOB CXX_MODULES
+file(GLOB_RECURSE CXX_MODULES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/reflection/*.ixx
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/views/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/controls/player_bar/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/tools/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/pages/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/pages/radio/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/pages/recommend/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/pages/settings/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/models/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/store/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/player/*.cppm
-    ${CMAKE_CURRENT_SOURCE_DIR}/libs/*.cppm
+    ${CMAKE_CURRENT_SOURCE_DIR}/libs/sqlite.cppm
+    ${CMAKE_CURRENT_SOURCE_DIR}/libs/bass24.cppm
 )
 
 add_executable(${PROJECT_NAME} src/main.cpp libs/sqlite3/sqlite3.c)
