@@ -13,3 +13,4 @@ export import :recent;
 export import :settings;
 export import :radio;
 export import :recommend;
+export import :profile;

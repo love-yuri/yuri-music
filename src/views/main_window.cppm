@@ -88,15 +88,19 @@ private:
    */
   void add_page(std::string_view id, std::string_view label, std::string_view icon, Widget &page);
 
+  /** 切换到个人信息页。 */
+  void show_profile();
+
   /**
    * 更新侧栏按钮选中状态。
    * @param id 当前页面标识。
    */
   void on_page_changed(std::string_view id) const;
 
-  Widget *main_area_ = nullptr;                 // 主内容与播放栏的布局容器
-  NavigationView *navigation_ = nullptr;        // 侧栏和页面容器
-  components::PlayerBar *player_bar_ = nullptr; // 底部播放栏
+  Widget *main_area_ = nullptr;                         // 主内容与播放栏的布局容器
+  NavigationView *navigation_ = nullptr;                // 侧栏和页面容器
+  components::PlayerBar *player_bar_ = nullptr;         // 底部播放栏
+  components::UserProfileCard *profile_card_ = nullptr; // 侧栏账号入口
 #ifdef __linux__
   std::optional<LinuxTray> tray_; // 应用运行期间的系统托盘
   bool hidden_to_tray_ = false;   // 主窗口是否隐藏到托盘
@@ -113,6 +117,7 @@ private:
   static constexpr auto kRecentSvg = "resources/svg/recent.svg";       // 最近播放图标路径
   static constexpr auto kSettingsSvg = "resources/svg/settings.svg";   // 设置图标路径
   static constexpr auto kRadioSvg = "resources/svg/radio.svg";         // 电台图标路径
+  static constexpr std::string_view kProfilePage = "profile";          // 个人信息页标识
 };
 
 MainWindow::MainWindow() : Window(1024, 700) {
@@ -183,15 +188,18 @@ void MainWindow::setup_navigation() {
   layout->set_spacing(8.0f);
   auto &navigation = navigation_->navigation();
   navigation.set_layout(layout);
-  new components::UserProfileCard(true, &navigation);
+  profile_card_ = new components::UserProfileCard(&navigation);
 
   auto *const pages = &navigation_->pages();
   pages->page_changed.connect<&MainWindow::on_page_changed>(this);
+  navigation_->add_page(kProfilePage, *new pages::ProfilePage(pages), *profile_card_);
   add_page("home", "首页", kHomeSvg, *new pages::HomePage(pages));
   add_page("recommend", "推荐", kRecommendSvg, *new pages::RecommendPage(pages));
   add_page("browse", "浏览", kBrowseSvg, *new pages::BrowsePage(pages));
   add_page("search", "搜索", kSearchSvg, *new pages::SearchPage(pages));
-  add_page("library", "音乐库", kLibrarySvg, *new pages::LibraryPage(pages));
+  auto *const library_page = new pages::LibraryPage(pages);
+  library_page->profile_button().clicked.connect<&MainWindow::show_profile>(this);
+  add_page("library", "音乐库", kLibrarySvg, *library_page);
   add_page("radio", "电台", kRadioSvg, *new pages::RadioPage(pages));
 
   auto *const favorites_page = new pages::FavoritesPage(pages);
@@ -215,7 +223,12 @@ void MainWindow::add_page(
   menu_buttons_.emplace(id, button);
 }
 
+void MainWindow::show_profile() {
+  navigation_->pages().show_page(kProfilePage);
+}
+
 void MainWindow::on_page_changed(const std::string_view id) const {
+  profile_card_->set_active(id == kProfilePage);
   for (const auto &[menu_id, button] : menu_buttons_) {
     button->setActive(menu_id == id);
   }

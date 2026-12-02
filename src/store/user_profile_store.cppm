@@ -159,7 +159,6 @@ void UserProfileStore::reload() noexcept {
  */
 UserProfileStore *instance() {
   static UserProfileStore instance;
-  instance.reload();
   return &instance;
 }
 
