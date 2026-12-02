@@ -14,6 +14,9 @@ namespace sqlite {
 export using Value =
   std::variant<std::nullptr_t, std::int64_t, double, std::string_view>; // SQL 参数
 
+export template <class T>
+class Query;
+
 /** 项目数据库连接。SQL 操作可从多个线程调用，SQLite 错误通过异常报告。 */
 export class Database {
 public:
@@ -84,10 +87,194 @@ public:
   [[nodiscard]] std::vector<T>
   query_all(std::string_view sql, std::initializer_list<Value> values = {}) const;
 
+  /**
+   * 创建查询构造器。数据库连接须在构造器使用期间保持有效。
+   * @tparam T 声明了 kTableName 的聚合结构体，成员名对应列名
+   * @return 可以添加查询条件的构造器
+   */
+  template <class T>
+  [[nodiscard]] Query<T> query() const;
+
 private:
+  template <class T>
+  friend class Query;
+
+  /**
+   * 绑定参数并读取第一行。
+   * @tparam T 结果结构体
+   * @param sql 查询语句
+   * @param values 按占位符顺序绑定的参数
+   * @return 第一行，无结果时为 std::nullopt
+   */
+  template <class T>
+  [[nodiscard]] std::optional<T>
+  read_one(std::string_view sql, std::span<const Value> values) const;
+
+  /**
+   * 绑定参数并读取所有行。
+   * @tparam T 结果结构体
+   * @param sql 查询语句
+   * @param values 按占位符顺序绑定的参数
+   * @return 查询结果列表
+   */
+  template <class T>
+  [[nodiscard]] std::vector<T> read_all(std::string_view sql, std::span<const Value> values) const;
+
   std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> connection_; // SQLite 连接
   mutable std::mutex mutex_;                                         // 串行化连接操作
 };
+
+/** 按模型成员构建 SELECT 查询，多个条件使用 AND 连接。 */
+template <class T>
+class Query {
+public:
+  /**
+   * 添加等于条件，nullptr 对应 IS NULL。
+   * @param member 查询字段的成员指针
+   * @param value 比较值
+   * @return 当前查询
+   */
+  template <class Member>
+  Query &eq(Member T::*member, Value value);
+
+  /**
+   * 添加不等于条件，nullptr 对应 IS NOT NULL。
+   * @param member 查询字段的成员指针
+   * @param value 比较值
+   * @return 当前查询
+   */
+  template <class Member>
+  Query &neq(Member T::*member, Value value);
+
+  /**
+   * 添加大于条件。
+   * @param member 查询字段的成员指针
+   * @param value 比较值
+   * @return 当前查询
+   */
+  template <class Member>
+  Query &gt(Member T::*member, Value value);
+
+  /**
+   * 添加大于等于条件。
+   * @param member 查询字段的成员指针
+   * @param value 比较值
+   * @return 当前查询
+   */
+  template <class Member>
+  Query &gte(Member T::*member, Value value);
+
+  /**
+   * 添加小于条件。
+   * @param member 查询字段的成员指针
+   * @param value 比较值
+   * @return 当前查询
+   */
+  template <class Member>
+  Query &lt(Member T::*member, Value value);
+
+  /**
+   * 添加小于等于条件。
+   * @param member 查询字段的成员指针
+   * @param value 比较值
+   * @return 当前查询
+   */
+  template <class Member>
+  Query &lte(Member T::*member, Value value);
+
+  /**
+   * 执行查询并读取所有匹配行。
+   * @return 查询结果列表
+   */
+  [[nodiscard]] std::vector<T> select() const;
+
+  /**
+   * 执行查询并读取第一条匹配行。
+   * @return 第一行，无匹配时为 std::nullopt
+   */
+  [[nodiscard]] std::optional<T> select_one() const;
+
+private:
+  friend class Database;
+
+  using StoredValue = std::variant<std::nullptr_t, std::int64_t, double, std::string>;
+
+  struct Condition {
+    std::string_view column;     // 列名
+    std::string_view comparison; // SQL 比较运算符
+    StoredValue value;           // 查询参数副本
+  };
+
+  /**
+   * 创建查询构造器。
+   * @param database 用于执行查询的连接
+   */
+  explicit Query(const Database &database);
+
+  /**
+   * 解析成员名并保存查询条件。
+   * @param member 查询字段的成员指针
+   * @param comparison SQL 比较运算符
+   * @param value 比较值
+   * @return 当前查询
+   */
+  template <class Member>
+  Query &add_condition(Member T::*member, std::string_view comparison, Value value);
+
+  /**
+   * 生成 SELECT 语句和按占位符顺序排列的参数视图。
+   * @return 查询语句及其参数，字符串参数引用当前构造器
+   */
+  [[nodiscard]] std::pair<std::string, std::vector<Value>> build_select() const;
+
+  const Database *database_;          // 用于执行查询的连接
+  std::vector<Condition> conditions_; // 按添加顺序保存的条件
+};
+
+/**
+ * 将表名或列名转义为 SQLite 标识符。
+ * @param name 原始名称
+ * @return 双引号包围的标识符
+ */
+std::string quote_identifier(const std::string_view name) {
+  std::string quoted = "\"";
+  for (const auto character : name) {
+    quoted += character;
+    if (character == '"') {
+      quoted += '"';
+    }
+  }
+  quoted += '"';
+  return quoted;
+}
+
+/**
+ * 将成员指针解析为对应的 SQLite 列名。
+ * @tparam T 结果结构体
+ * @tparam Member 成员类型
+ * @param member 查询字段的成员指针
+ * @return 与结构体成员同名的列名
+ */
+template <class T, class Member>
+std::string_view column_name(Member T::*const member) {
+  if (member == nullptr) {
+    throw std::invalid_argument("SQLite 查询字段不能为空");
+  }
+  constexpr auto &names = yuri::reflection::get_names<T>;
+  T row {};
+  // 成员引用与名称的顺序一致，通过同一对象中的成员地址确定列下标。
+  const auto addresses = std::apply(
+    [](auto &...fields) {
+      return std::array<const void *, sizeof...(fields)> { std::addressof(fields)... };
+    },
+    yuri::reflection::tie(row)
+  );
+  const auto match = std::ranges::find(addresses, std::addressof(row.*member));
+  if (match == addresses.end()) {
+    throw std::invalid_argument("SQLite 查询字段没有对应的列");
+  }
+  return names[match - addresses.begin()];
+}
 
 /**
  * 检查 SQLite 操作结果。
@@ -97,7 +284,7 @@ private:
 void check_result(const int result, sqlite3 *const connection) {
   if (result != SQLITE_OK) {
     const auto *const message = connection ? sqlite3_errmsg(connection) : sqlite3_errstr(result);
-    throw std::runtime_error(std::format("SQLite ({}): {}", result, message));
+    throw std::runtime_error("SQLite (" + std::to_string(result) + "): " + message);
   }
 }
 
@@ -149,7 +336,7 @@ int bind_value(sqlite3_stmt *const statement, const int index, const Value &valu
 auto prepare(
   sqlite3 *const connection,
   const std::string_view sql,
-  const std::initializer_list<Value> values
+  const std::span<const Value> values
 ) {
   const std::string text(sql);
   const char *tail = nullptr;
@@ -261,13 +448,13 @@ find_columns(sqlite3_stmt *const statement, const std::array<std::string_view, N
     }
     auto &index = columns[field - names.begin()];
     if (index != -1) {
-      throw std::invalid_argument(std::format("SQLite 查询结果包含重复列 '{}'", *field));
+      throw std::invalid_argument("SQLite 查询结果包含重复列 '" + std::string(*field) + "'");
     }
     index = column;
   }
   for (std::size_t i = 0; i < N; ++i) {
     if (columns[i] == -1) {
-      throw std::invalid_argument(std::format("SQLite 查询结果缺少列 '{}'", names[i]));
+      throw std::invalid_argument("SQLite 查询结果缺少列 '" + std::string(names[i]) + "'");
     }
   }
   return columns;
@@ -315,7 +502,7 @@ T read_field(sqlite3_stmt *const statement, const int index, const std::string_v
     if (type == SQLITE_INTEGER) {
       const auto value = sqlite3_column_int64(statement, index);
       if (!integer_fits<T>(value)) {
-        throw std::out_of_range(std::format("SQLite 列 '{}' 的整数值超出成员范围", name));
+        throw std::out_of_range("SQLite 列 '" + std::string(name) + "' 的整数值超出成员范围");
       }
       return static_cast<T>(value);
     }
@@ -334,7 +521,7 @@ T read_field(sqlite3_stmt *const statement, const int index, const std::string_v
   } else {
     static_assert(false, "SQLite 查询结构体中存在不支持的成员类型");
   }
-  throw std::runtime_error(std::format("SQLite 列 '{}' 的类型与结构体成员不匹配", name));
+  throw std::runtime_error("SQLite 列 '" + std::string(name) + "' 的类型与结构体成员不匹配");
 }
 
 /**
@@ -389,7 +576,7 @@ void Database::execute(
   const std::initializer_list<Value> values
 ) const {
   const std::lock_guard lock(mutex_);
-  const auto statement = prepare(connection_.get(), sql, values);
+  const auto statement = prepare(connection_.get(), sql, { values.begin(), values.size() });
   if (sqlite3_column_count(statement.get()) != 0) {
     throw std::invalid_argument("SQL 语句返回了结果行");
   }
@@ -410,7 +597,7 @@ void Database::execute_script(const std::string_view sql) const {
 std::optional<std::string>
 Database::query_text(const std::string_view sql, const std::initializer_list<Value> values) const {
   const std::lock_guard lock(mutex_);
-  const auto statement = prepare(connection_.get(), sql, values);
+  const auto statement = prepare(connection_.get(), sql, { values.begin(), values.size() });
   if (!step_row(statement.get()) || sqlite3_column_type(statement.get(), 0) == SQLITE_NULL) {
     return std::nullopt;
   }
@@ -422,7 +609,7 @@ std::optional<std::int64_t> Database::query_integer(
   const std::initializer_list<Value> values
 ) const {
   const std::lock_guard lock(mutex_);
-  const auto statement = prepare(connection_.get(), sql, values);
+  const auto statement = prepare(connection_.get(), sql, { values.begin(), values.size() });
   if (!step_row(statement.get()) || sqlite3_column_type(statement.get(), 0) == SQLITE_NULL) {
     return std::nullopt;
   }
@@ -432,6 +619,23 @@ std::optional<std::int64_t> Database::query_integer(
 template <class T>
 std::optional<T>
 Database::query_one(const std::string_view sql, const std::initializer_list<Value> values) const {
+  return read_one<T>(sql, { values.begin(), values.size() });
+}
+
+template <class T>
+std::vector<T>
+Database::query_all(const std::string_view sql, const std::initializer_list<Value> values) const {
+  return read_all<T>(sql, { values.begin(), values.size() });
+}
+
+template <class T>
+Query<T> Database::query() const {
+  return Query<T>(*this);
+}
+
+template <class T>
+std::optional<T>
+Database::read_one(const std::string_view sql, const std::span<const Value> values) const {
   constexpr auto &names = yuri::reflection::get_names<T>;
   static_assert(!names.empty(), "SQLite 查询需要包含成员的结构体");
   const std::lock_guard lock(mutex_);
@@ -446,7 +650,7 @@ Database::query_one(const std::string_view sql, const std::initializer_list<Valu
 
 template <class T>
 std::vector<T>
-Database::query_all(const std::string_view sql, const std::initializer_list<Value> values) const {
+Database::read_all(const std::string_view sql, const std::span<const Value> values) const {
   constexpr auto &names = yuri::reflection::get_names<T>;
   static_assert(!names.empty(), "SQLite 查询需要包含成员的结构体");
   const std::lock_guard lock(mutex_);
@@ -461,6 +665,100 @@ Database::query_all(const std::string_view sql, const std::initializer_list<Valu
     has_row = step_row(statement.get());
   }
   return rows;
+}
+
+template <class T>
+template <class Member>
+Query<T> &Query<T>::eq(Member T::*const member, const Value value) {
+  return add_condition(
+    member, std::holds_alternative<std::nullptr_t>(value) ? " IS " : " = ", value
+  );
+}
+
+template <class T>
+template <class Member>
+Query<T> &Query<T>::neq(Member T::*const member, const Value value) {
+  return add_condition(
+    member, std::holds_alternative<std::nullptr_t>(value) ? " IS NOT " : " <> ", value
+  );
+}
+
+template <class T>
+template <class Member>
+Query<T> &Query<T>::gt(Member T::*const member, const Value value) {
+  return add_condition(member, " > ", value);
+}
+
+template <class T>
+template <class Member>
+Query<T> &Query<T>::gte(Member T::*const member, const Value value) {
+  return add_condition(member, " >= ", value);
+}
+
+template <class T>
+template <class Member>
+Query<T> &Query<T>::lt(Member T::*const member, const Value value) {
+  return add_condition(member, " < ", value);
+}
+
+template <class T>
+template <class Member>
+Query<T> &Query<T>::lte(Member T::*const member, const Value value) {
+  return add_condition(member, " <= ", value);
+}
+
+template <class T>
+std::vector<T> Query<T>::select() const {
+  const auto [sql, values] = build_select();
+  return database_->read_all<T>(sql, values);
+}
+
+template <class T>
+std::optional<T> Query<T>::select_one() const {
+  auto [sql, values] = build_select();
+  sql += " LIMIT 1";
+  return database_->read_one<T>(sql, values);
+}
+
+template <class T>
+Query<T>::Query(const Database &database) : database_(&database) {
+}
+
+template <class T>
+template <class Member>
+Query<T> &Query<T>::add_condition(
+  Member T::*const member,
+  const std::string_view comparison,
+  const Value value
+) {
+  const auto name = column_name(member);
+  auto stored_value = std::visit(
+    []<class V>(const V &item) -> StoredValue {
+      if constexpr (std::same_as<V, std::string_view>) {
+        return std::string(item);
+      } else {
+        return item;
+      }
+    },
+    value
+  );
+  conditions_.push_back({ name, comparison, std::move(stored_value) });
+  return *this;
+}
+
+template <class T>
+std::pair<std::string, std::vector<Value>> Query<T>::build_select() const {
+  std::string sql = "SELECT * FROM " + quote_identifier(T::kTableName);
+  std::vector<Value> values;
+  values.reserve(conditions_.size());
+  for (const auto &condition : conditions_) {
+    sql += values.empty() ? " WHERE " : " AND ";
+    sql += quote_identifier(condition.column);
+    sql += condition.comparison;
+    sql += '?';
+    values.push_back(std::visit([](const auto &item) -> Value { return item; }, condition.value));
+  }
+  return { std::move(sql), std::move(values) };
 }
 
 /**

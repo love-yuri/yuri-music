@@ -8,6 +8,8 @@ import std;
 
 /** SQLite 用户表中的账号资料。 */
 export struct User {
+  static constexpr std::string_view kTableName = "user"; // SQLite 表名
+
   std::optional<std::string> qq; // QQ 号，现有 SQLite 表允许此主键为 NULL
   std::string cookie;            // 登录 Cookie
   std::string nick_name;         // QQ 音乐昵称
