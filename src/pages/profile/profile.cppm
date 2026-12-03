@@ -20,12 +20,6 @@ public:
    */
   explicit ProfilePage(Widget *parent = nullptr);
 
-  /**
-   * 添加页面子控件；页面采用盒布局承载资料卡和扫码面板，不受 Border 单子控件限制。
-   * @param widget 非空的子控件指针
-   */
-  void add_widget(Widget *widget) override;
-
 private:
   /** 显示扫码面板。 */
   void show_qr_panel() const;
@@ -38,10 +32,6 @@ private:
 };
 
 } // namespace pages
-
-void pages::ProfilePage::add_widget(Widget *widget) {
-  Widget::add_widget(widget);
-}
 
 pages::ProfilePage::ProfilePage(Widget *parent) : Border(parent) {
   using namespace ui::dsl;
