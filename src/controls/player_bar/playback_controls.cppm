@@ -103,8 +103,6 @@ public:
    */
   explicit PlaybackControls(Widget *parent);
 
-  /** 断开播放器的音量订阅。 */
-  ~PlaybackControls() override;
 
   /**
    * 重置新歌曲的进度条。
@@ -229,7 +227,7 @@ ProgressRow::ProgressRow(Widget *parent) :
   total_->set_context_alignment(Alignment::CenterLeft);
   slider_->set_margin(Insets(6.0f, 0.0f));
   slider_->set_preferred_width(180.0f);
-  slider_->value_changed.connect<&ProgressRow::seek>(this);
+  events().store(slider_->value_changed.connect([this](const float ratio) { seek(ratio); }));
 }
 
 void ProgressRow::reset(const std::string_view duration) {
@@ -276,17 +274,13 @@ PlaybackControls::PlaybackControls(Widget *parent) :
   volume_ = new TransportButton(TransportIcon::Volume, false, tray_);
   progress_ = new ProgressRow(this);
 
-  mode_->clicked.connect<&PlaybackControls::toggle_playback_mode>(this);
-  previous->clicked.connect<&Signal<>::emit>(&previous_clicked);
+  events().store(mode_->clicked.connect([this] { toggle_playback_mode(); }));
+  events().store(previous->clicked.connect([this] { previous_clicked.emit(); }));
   auto &audio = player::bass24_player();
-  play_->clicked.connect<&player::AudioPlayer::toggle>(&audio);
-  audio.volume_changed.connect<&PlaybackControls::set_volume>(this);
-  next->clicked.connect<&Signal<>::emit>(&next_clicked);
-  volume_->clicked.connect<&Signal<>::emit>(&volume_clicked);
-}
-
-PlaybackControls::~PlaybackControls() {
-  player::bass24_player().volume_changed.disconnect(this);
+  events().store(play_->clicked.connect([&audio] { audio.toggle(); }));
+  events().store(audio.volume_changed.connect([this](const float volume) { set_volume(volume); }));
+  events().store(next->clicked.connect([this] { next_clicked.emit(); }));
+  events().store(volume_->clicked.connect([this] { volume_clicked.emit(); }));
 }
 
 void PlaybackControls::reset_progress(const std::string_view duration) {

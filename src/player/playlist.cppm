@@ -61,6 +61,7 @@ private:
   int song_count_;                                       // 歌曲总数
   std::atomic_bool loading_ = false;                     // 是否正在加载
   std::function<void(std::span<SongInfo>)> page_loaded_; // 分页追加回调
+  Connection page_loaded_conn_;                          // 分页追加回调连接，最后析构
 };
 
 /** 管理歌单的播放顺序、插播队列和当前会话的播放历史。 */
@@ -71,9 +72,6 @@ public:
    * @param audio 负责实际播放的音频播放器
    */
   explicit PlaylistPlayer(AudioPlayer &audio);
-
-  /** 断开音频播放器的订阅。 */
-  ~PlaylistPlayer();
 
   /** 播放器的信号订阅与实例绑定，禁止复制。 */
   PlaylistPlayer(const PlaylistPlayer &) = delete;
@@ -140,6 +138,7 @@ private:
   std::deque<SongInfo> next_songs_;                        // 一次性插播队列
   std::mt19937 random_engine_ { std::random_device {}() }; // 随机播放引擎
   bool random_ = false;                                    // 是否启用随机播放
+  Scope scope_;                                            // 事件连接作用域，最后析构
 };
 
 PlaylistSource::PlaylistSource(PlayListInfo info) :
@@ -168,7 +167,8 @@ std::optional<std::size_t> PlaylistSource::find_song(const std::string_view mid)
 
 void PlaylistSource::connect_page_loaded(std::function<void(std::span<SongInfo>)> slot) {
   page_loaded_ = std::move(slot);
-  songs_loaded.connect(page_loaded_);
+  page_loaded_conn_ =
+    songs_loaded.connect([this](const std::span<SongInfo> songs) { page_loaded_(songs); });
 }
 
 std::future<bool> PlaylistSource::load_more() {
@@ -208,11 +208,7 @@ void PlaylistSource::load_all() {
 }
 
 PlaylistPlayer::PlaylistPlayer(AudioPlayer &audio) : audio_(audio) {
-  audio_.finished.connect<&PlaylistPlayer::next>(this);
-}
-
-PlaylistPlayer::~PlaylistPlayer() {
-  audio_.finished.disconnect(this);
+  scope_.store(audio_.finished.connect([this] { next(); }));
 }
 
 void PlaylistPlayer::set_source(const std::shared_ptr<PlaylistSource> &source) {

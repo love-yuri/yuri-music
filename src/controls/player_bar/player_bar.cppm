@@ -117,19 +117,24 @@ PlayerBar::PlayerBar(Widget *parent) :
   set_fixed_height(86.0f);
   set_visible(false);
 
-  controls_->previous_clicked.connect<&Signal<>::emit>(&previous_clicked);
-  controls_->next_clicked.connect<&Signal<>::emit>(&next_clicked);
-  controls_->playback_mode_changed.connect<&Signal<bool>::emit>(&playback_mode_changed);
-  controls_->volume_clicked.connect<&PlayerBar::toggle_volume_popup>(this);
+  events().store(controls_->previous_clicked.connect([this] { previous_clicked.emit(); }));
+  events().store(controls_->next_clicked.connect([this] { next_clicked.emit(); }));
+  events().store(
+    controls_->playback_mode_changed.connect([this](const bool random) {
+      playback_mode_changed.emit(random);
+    })
+  );
+  events().store(controls_->volume_clicked.connect([this] { toggle_volume_popup(); }));
   auto &audio = player::bass24_player();
-  audio.song_changed.connect<&PlayerBar::on_song_changed>(this);
-  audio.state_changed.connect<&PlayerBar::on_state_changed>(this);
+  events().store(audio.song_changed.connect(
+    [this](const std::shared_ptr<const SongInfo> &song) { on_song_changed(song); }
+  ));
+  events().store(audio.state_changed.connect(
+    [this](const player::PlaybackState state) { on_state_changed(state); }
+  ));
 }
 
 PlayerBar::~PlayerBar() {
-  auto &audio = player::bass24_player();
-  audio.song_changed.disconnect(this);
-  audio.state_changed.disconnect(this);
   animation_manager->cancel(this);
 }
 

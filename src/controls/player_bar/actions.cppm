@@ -59,7 +59,7 @@ LyricsButton::LyricsButton(Widget *parent) : Button("词", parent) {
   set_fixed_size(kSize, kSize);
   set_vertical_alignment(VerticalAlignment::Center);
   render_text_.set_font(font::bold_font);
-  clicked.connect<&LyricsButton::toggle>(this);
+  events().store(clicked.connect([this] { toggle(); }));
 
   update_style();
 }

@@ -155,6 +155,7 @@ private:
   std::chrono::steady_clock::time_point ignore_click_until_;         // 合成事件忽略截止时间
   std::atomic<std::shared_ptr<LyricSnapshot>> lyrics_;               // 当前歌曲的歌词快照
   std::jthread worker_;                                              // D-Bus 托盘线程
+  Scope scope_;                                                        // 事件连接作用域，最后析构
 };
 
 std::string tray_icon_name() {
@@ -200,14 +201,15 @@ LinuxTray::LinuxTray(std::function<void()> on_activate, std::function<void()> on
   on_activate_(std::move(on_activate)), on_exit_(std::move(on_exit)), lyrics_(),
   worker_([this](const std::stop_token stop) { run(stop); }) {
   auto &audio = player::bass24_player();
-  audio.song_changed.connect<&LinuxTray::request_lyrics>(this);
+  scope_.store(audio.song_changed.connect(
+    [this](const std::shared_ptr<const SongInfo> &song) { request_lyrics(song); }
+  ));
   if (const auto song = audio.current_song()) {
     request_lyrics(song);
   }
 }
 
 LinuxTray::~LinuxTray() {
-  player::bass24_player().song_changed.disconnect(this);
   worker_.request_stop();
   g_main_context_wakeup(context_);
   worker_.join();

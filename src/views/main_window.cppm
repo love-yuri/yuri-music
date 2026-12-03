@@ -191,22 +191,26 @@ void MainWindow::setup_navigation() {
   profile_card_ = new components::UserProfileCard(&navigation);
 
   auto *const pages = &navigation_->pages();
-  pages->page_changed.connect<&MainWindow::on_page_changed>(this);
+  events().store(pages->page_changed.connect(
+    [this](const std::string_view id) { on_page_changed(id); }
+  ));
   navigation_->add_page(kProfilePage, *new pages::ProfilePage(pages), *profile_card_);
   add_page("home", "首页", kHomeSvg, *new pages::HomePage(pages));
   add_page("recommend", "推荐", kRecommendSvg, *new pages::RecommendPage(pages));
   add_page("browse", "浏览", kBrowseSvg, *new pages::BrowsePage(pages));
   add_page("search", "搜索", kSearchSvg, *new pages::SearchPage(pages));
   auto *const library_page = new pages::LibraryPage(pages);
-  library_page->profile_button().clicked.connect<&MainWindow::show_profile>(this);
+  events().store(library_page->profile_button().clicked.connect([this] { show_profile(); }));
   add_page("library", "音乐库", kLibrarySvg, *library_page);
   add_page("radio", "电台", kRadioSvg, *new pages::RadioPage(pages));
 
   auto *const favorites_page = new pages::FavoritesPage(pages);
   auto &playlist = player::playlist_player();
-  player_bar_->previous_clicked.connect<&player::PlaylistPlayer::previous>(&playlist);
-  player_bar_->next_clicked.connect<&player::PlaylistPlayer::next>(&playlist);
-  player_bar_->playback_mode_changed.connect<&player::PlaylistPlayer::set_random>(&playlist);
+  events().store(player_bar_->previous_clicked.connect([&playlist] { playlist.previous(); }));
+  events().store(player_bar_->next_clicked.connect([&playlist] { playlist.next(); }));
+  events().store(player_bar_->playback_mode_changed.connect(
+    [&playlist](const bool random) { playlist.set_random(random); }
+  ));
   add_page("favorites", "我喜欢", kFavoritesSvg, *favorites_page);
   add_page("recent", "最近播放", kRecentSvg, *new pages::RecentPage(pages));
   add_page("settings", "设置", kSettingsSvg, *new pages::SettingsPage(pages));

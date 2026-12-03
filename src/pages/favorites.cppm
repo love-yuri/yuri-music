@@ -33,8 +33,6 @@ public:
    */
   explicit FavoritesPage(Widget *parent = nullptr);
 
-  /** 断开用户状态、播放和菜单的订阅。 */
-  ~FavoritesPage() override;
 
   /**
    * 绘制我喜欢背景。
@@ -120,16 +118,16 @@ FavoritesPage::FavoritesPage(Widget *parent) :
   subtitle->set_fixed_height(24.0f);
 
   items_ = new ScrollArea(content);
-  items_->scroll_changed.connect<&FavoritesPage::on_scroll_changed>(this);
-  store::user_profile_store->status_changed.connect<&FavoritesPage::load_more>(this);
-  song_context_menu_->item_clicked.connect<&FavoritesPage::on_song_context_menu_item_clicked>(this);
-  bass24_player().song_changed.connect<&FavoritesPage::on_current_song_changed>(this);
-}
-
-FavoritesPage::~FavoritesPage() {
-  song_context_menu_->item_clicked.disconnect(this);
-  store::user_profile_store->status_changed.disconnect(this);
-  bass24_player().song_changed.disconnect(this);
+  events().store(items_->scroll_changed.connect(
+    [this](const float offset) { on_scroll_changed(offset); }
+  ));
+  events().store(store::user_profile_store->status_changed.connect([this] { load_more(); }));
+  events().store(song_context_menu_->item_clicked.connect(
+    [this](const std::size_t index) { on_song_context_menu_item_clicked(index); }
+  ));
+  events().store(bass24_player().song_changed.connect(
+    [this](const std::shared_ptr<const SongInfo> &info) { on_current_song_changed(info); }
+  ));
 }
 
 void FavoritesPage::paint(SkCanvas *canvas) {
@@ -212,8 +210,12 @@ void FavoritesPage::show_loaded_songs(const std::size_t count) {
   for (auto index = first; index < end; ++index) {
     const auto song = playlist_source_->song(index);
     auto *const item = new SongItem(static_cast<int>(index), song, false, items_);
-    item->doubleClicked.connect<&FavoritesPage::on_song_double_clicked>(this);
-    item->contextMenuRequested.connect<&FavoritesPage::on_song_context_menu_requested>(this);
+    item->events().store(item->doubleClicked.connect(
+      [this](SongItem *song) { on_song_double_clicked(song); }
+    ));
+    item->events().store(item->contextMenuRequested.connect(
+      [this](SongItem *song) { on_song_context_menu_requested(song); }
+    ));
     song_items_.push_back(item);
     if (selected_item_ == nullptr && !current_song_mid_.empty() && song.mid == current_song_mid_) {
       selected_item_ = item;

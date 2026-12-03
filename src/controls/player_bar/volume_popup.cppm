@@ -27,8 +27,6 @@ public:
    */
   explicit VolumeSliderPopup(Widget *parent = nullptr);
 
-  /** 断开播放器的音量订阅。 */
-  ~VolumeSliderPopup() override;
 
   /**
    * 绘制浮层面板和扬声器状态。
@@ -57,13 +55,12 @@ VolumeSliderPopup::VolumeSliderPopup(Widget *parent) :
   slider_->set_horizontal_alignment(HorizontalAlignment::Center);
   slider_->set_margin(Insets::from_top(12.0f));
   slider_->set_value(1.0f);
-  auto &audio = player::bass24_player();
-  slider_->value_changed.connect<&player::Bass24Player::set_volume>(&audio);
-  audio.volume_changed.connect<&PlayerSlider::set_value>(slider_);
-}
-
-VolumeSliderPopup::~VolumeSliderPopup() {
-  player::bass24_player().volume_changed.disconnect(slider_);
+  events().store(slider_->value_changed.connect([](const float volume) {
+    player::bass24_player().set_volume(volume);
+  }));
+  events().store(player::bass24_player().volume_changed.connect(
+    [slider = slider_](const float volume) { slider->set_value(volume); }
+  ));
 }
 
 void VolumeSliderPopup::paint(SkCanvas *canvas) {
