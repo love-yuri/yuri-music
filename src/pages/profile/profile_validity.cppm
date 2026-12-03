@@ -1,11 +1,10 @@
 export module pages:profile_validity;
 
 import yuri.ui;
-import :profile_style;
+import yuri.ui.dsl;
 
 using namespace ui::layout;
 using namespace ui::widgets;
-using namespace pages::profile_style;
 
 export namespace pages {
 
@@ -22,30 +21,54 @@ public:
 } // namespace pages
 
 pages::ProfileValidity::ProfileValidity(Widget *parent) : Border(parent) {
-  set_radius(16.0f);
-  set_background(kInset);
-  set_padding(Insets(16.0f, 14.0f));
+  set_variant(CardVariant::Inset);
 
   auto *const content = new Widget(this);
   auto *const column = new VBoxLayout(VerticalAlignment::Top);
   column->set_spacing(6.0f);
   content->set_layout(column);
 
+  const auto &colors = ui::theme::theme().colors; // 主题颜色令牌
+
   auto *const heading = new Widget(content);
   auto *const row = new HBoxLayout();
   row->set_spacing(8.0f);
   heading->set_layout(row);
-  make_label(heading, "登录有效期", 13.0f, kTitle, Alignment::CenterLeft);
-  auto *const remaining = make_label(heading, "剩余 —", 12.0f, kMuted, Alignment::CenterRight);
+  auto *const title = new Label("登录有效期", heading);
+  title->set_style({ .font_size = 13.0f, .color = colors.text_title });
+  title->set_context_alignment(Alignment::CenterLeft);
+  auto *const remaining = new Label("剩余 —", heading);
+  remaining->set_style({ .font_size = 12.0f, .color = colors.text_muted });
+  remaining->set_context_alignment(Alignment::CenterRight);
   remaining->set_horizontal_alignment(HorizontalAlignment::Right);
 
-  make_label(content, "登录后查看", 15.0f, kMuted, Alignment::CenterLeft);
+  auto *const status = new Label("登录后查看", content);
+  status->set_role(LabelRole::Body);
+  status->set_context_alignment(Alignment::CenterLeft);
   auto *const progress = new ProgressBar(content);
-  progress->set_colors(0xffd6deea, kAccent);
+  progress->set_colors(colors.track, colors.accent);
   progress->set_margin(Insets::from_top(4.0f));
 
   auto *const details = new Widget(content);
   details->set_layout(new HBoxLayout());
-  make_label(details, "生效日期 —", 12.0f, kMuted, Alignment::CenterLeft);
-  make_label(details, "已使用 —", 12.0f, kMuted, Alignment::CenterRight);
+  auto *const start = new Label("生效日期 —", details);
+  start->set_style({ .font_size = 12.0f, .color = colors.text_muted });
+  start->set_context_alignment(Alignment::CenterLeft);
+  auto *const used = new Label("已使用 —", details);
+  used->set_style({ .font_size = 12.0f, .color = colors.text_muted });
+  used->set_context_alignment(Alignment::CenterRight);
 }
+
+export namespace pages {
+
+/**
+ * 创建登录有效期区块描述节点。
+ * @return 描述节点
+ */
+ui::dsl::Node ProfileValidity() {
+  return ui::dsl::custom("ProfileValidity", [](const ui::dsl::MountContext &ctx) -> Widget * {
+    return new class ProfileValidity(ctx.parent);
+  });
+}
+
+} // namespace pages

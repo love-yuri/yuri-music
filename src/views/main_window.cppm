@@ -194,7 +194,8 @@ void MainWindow::setup_navigation() {
   events().store(pages->page_changed.connect(
     [this](const std::string_view id) { on_page_changed(id); }
   ));
-  navigation_->add_page(kProfilePage, *new pages::ProfilePage(pages), *profile_card_);
+  pages->add_page(kProfilePage, *new pages::ProfilePage(pages));
+  events().store(profile_card_->clicked.connect([this] { show_profile(); }));
   add_page("home", "首页", kHomeSvg, *new pages::HomePage(pages));
   add_page("recommend", "推荐", kRecommendSvg, *new pages::RecommendPage(pages));
   add_page("browse", "浏览", kBrowseSvg, *new pages::BrowsePage(pages));
@@ -228,7 +229,8 @@ void MainWindow::add_page(
 }
 
 void MainWindow::show_profile() {
-  navigation_->pages().show_page(kProfilePage);
+  // 资料卡从第一帧起固定在内容区中央。
+  navigation_->pages().show_page(kProfilePage, false);
 }
 
 void MainWindow::on_page_changed(const std::string_view id) const {

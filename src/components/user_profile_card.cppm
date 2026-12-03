@@ -44,7 +44,7 @@ components::UserProfileCard::UserProfileCard(Widget *parent) :
   auto *const avatar = new Avatar(34.0f, 2.0f, items);
   avatar->set_vertical_alignment(VerticalAlignment::Center);
   avatar->set_fallback("音");
-  avatar->set_colors(0xffe0e7f0, 0xffeaf0f7, 0xff536175);
+  avatar->set_style(avatar->make_style(ui::theme::theme()));
 
   auto *const name = new Label("个人信息", items);
   name->set_font_size(14.0f);
