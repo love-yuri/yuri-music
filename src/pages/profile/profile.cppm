@@ -41,8 +41,7 @@ pages::ProfilePage::ProfilePage(Widget *parent) : Border(parent) {
   using ui::dsl::Label;
 
   // 账号资料卡：登录前展示引导信息
-  VBox()
-    .align(Alignment::Center)
+  VBox(Alignment::Center)
     .children(
       Border()
         .background(kCard)
@@ -50,10 +49,9 @@ pages::ProfilePage::ProfilePage(Widget *parent) : Border(parent) {
         .padding(24, 22)
         .width(420)
         .hcenter()
-        .bind(account_)
-        .child(
-          VBox()
-            .align(Alignment::Top)
+        .ref(account_)
+        .children(
+          VBox(Alignment::Top)
             .children(
               Label("个人信息").size(22).color(kTitle).align(Alignment::Left),
               Avatar(96, 4).hcenter().margin_bottom(6).fallback("音").colors(
@@ -69,7 +67,7 @@ pages::ProfilePage::ProfilePage(Widget *parent) : Border(parent) {
             )
         )
     )
-    .mount_into(*this);
+    .mount(this);
 
   set_background(kPage);
 

@@ -62,12 +62,12 @@ pages::ProfileValidity::ProfileValidity(Widget *parent) : Border(parent) {
 export namespace pages {
 
 /**
- * 创建登录有效期区块描述节点。
- * @return 描述节点
+ * 创建登录有效期区块的自定义节点。
+ * @return 自定义节点
  */
-ui::dsl::Node ProfileValidity() {
-  return ui::dsl::custom("ProfileValidity", [](const ui::dsl::MountContext &ctx) -> Widget * {
-    return new class ProfileValidity(ctx.parent);
+ui::dsl::Custom ProfileValidity() {
+  return ui::dsl::custom([](Widget &parent) {
+    return new class ProfileValidity(&parent);
   });
 }
 
