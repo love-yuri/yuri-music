@@ -41,7 +41,7 @@ void pages::ProfileQr::setup_ui() {
   dsl::VBox(Alignment::Top)
     .spacing(16.f)
     .children(
-      dsl::Label("Q 音乐扫码登录").role(LabelRole::Title).context_alignment(Alignment::Center),
+      dsl::Label("Q 音乐扫码登录").role(LabelRole::Title).content_align(Alignment::Center),
       dsl::Border()
         .background(colors.surface_solid)
         .radius(14.f)
@@ -49,7 +49,7 @@ void pages::ProfileQr::setup_ui() {
         .halignment(HorizontalAlignment::Center)
         .fixed_size(184.0f, 184.0f)
         .children(
-          dsl::Label("二维码").size(14).color(colors.text_muted).align(Alignment::Center)
+          dsl::Label("二维码").size(14).color(colors.text_muted).content_align(Alignment::Center)
         ),
       dsl::Label("请使用手机 QQ 扫一扫").size(14).color(colors.text_muted),
       dsl::Button("返回").ref(back_).width(40).hcenter()

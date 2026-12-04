@@ -53,12 +53,15 @@ pages::ProfilePage::ProfilePage(Widget *parent) : Border(parent) {
         .children(
           VBox(Alignment::Top)
             .children(
-              Label("个人信息").size(22).color(kTitle).align(Alignment::Left),
+              Label("个人信息").size(22).color(kTitle).content_align(Alignment::Left),
               Avatar(96, 4).hcenter().margin_bottom(6).fallback("音").colors(
                 0xffe0e7f0, 0xffeaf0f7, kMuted
               ),
-              Label("未登录").size(28).color(kTitle).align(Alignment::Center).margin(0, 8),
-              Label("登录 QQ 音乐，查看账号资料").size(13).color(kMuted).align(Alignment::Center),
+              Label("未登录").size(28).color(kTitle).content_align(Alignment::Center).margin(0, 8),
+              Label("登录 QQ 音乐，查看账号资料")
+                .size(13)
+                .color(kMuted)
+                .content_align(Alignment::Center),
               ProfileValidity().margin(0, 12),
               PrimaryButton("QQ 音乐扫码登录")
                 .height(42)
