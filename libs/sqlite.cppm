@@ -776,7 +776,7 @@ CREATE TABLE IF NOT EXISTS song_cache (
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS user (
-    qq          TEXT    PRIMARY KEY,              -- QQ 号
+    qq          TEXT    NOT NULL PRIMARY KEY,     -- QQ 号
     cookie      TEXT    NOT NULL DEFAULT '',
     nick_name   TEXT    NOT NULL DEFAULT '',
     avatar_url  TEXT    NOT NULL DEFAULT '',

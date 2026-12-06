@@ -9,9 +9,11 @@ import qq_music_api;
 import sqlite;
 import yuri.core;
 import yuri.log;
-import yuri.ui.runtime;
+import yuri.ui.widgets;
+import models;
 
 using namespace sqlite;
+using namespace ui::widgets;
 
 /**
  * 取得 QQ 音乐昵称。
@@ -29,7 +31,22 @@ namespace store {
 
 class UserProfileStore {
 public:
-  Signal<> status_changed; // 状态改变事件
+  Signal<User> user_changed; // 用户信息改变事件
+
+  /** 当前登录状态 */
+  Property<LoginStatus> status;
+
+  /** 登录或错误状态文案 */
+  Property<std::string> status_text { "登录后显示 QQ 音乐昵称" };
+
+  /** 是否拥有可用登录状态*/
+  Property<bool> logged_in;
+
+  /** 展示名称 */
+  Property<std::string> nick_name;
+
+  /** 头像URL */
+  Property<std::string> avatar_url;
 
   /**
    * 重新加载信息
@@ -37,39 +54,19 @@ public:
   void reload() noexcept;
 
   /**
-   * @return 展示名称
+   * 退出登录：清除已保存的 Cookie 和内存中的登录态，回到未登录
    */
-  std::string_view displayName() const noexcept {
-    return display_name_;
-  }
-
-  /**
-   * @return 是否拥有可用登录状态
-   */
-  bool loggedIn() const noexcept {
-    return logged_in_;
-  }
-
-  /**
-   * @return 状态信息
-   */
-  std::string_view status() const noexcept {
-    return status_text_;
-  }
-
-  /**
-   * @return 头像url
-   */
-  std::string_view avatarUrl() const noexcept {
-    return avatar_url_;
-  }
+  void logout() noexcept;
 
 private:
-  bool logged_in_ = false;                             // 是否拥有可用登录态
-  std::mutex reload_mutex_;                            // 串行化登录态恢复与验证
-  std::string display_name_ = "未登录";                // 展示名称
-  std::string status_text_ = "登录后显示 QQ 音乐昵称"; // 登录或错误状态
-  std::string avatar_url_;                             // 头像链接
+  std::mutex reload_mutex_; // 串行化登录态恢复与验证
+  User user_;
+
+  /**
+   * 登录成功 更新用户信息
+   * @param user 新的用户信息
+   */
+  void login_success(const User &user);
 };
 
 /**
@@ -106,52 +103,66 @@ void UserProfileStore::reload() noexcept {
   yuri::info("reload user profile store");
   thread_manager->addTask([this] {
     const std::lock_guard lock(reload_mutex_);
+    status_text = "登录后显示 QQ 音乐昵称";
+    status = LoginStatus::LoggedOut;
     try {
-      const auto user = yuri_music_db->query_one<User>(
+      auto user = yuri_music_db->query_one<User>(
         "SELECT qq, cookie, nick_name, avatar_url, expires_at "
         "FROM user WHERE cookie <> '' ORDER BY rowid DESC LIMIT 1"
       );
 
       if (!user) {
         yuri::warn("当前没有用户信息...");
-        return;
-      }
-
-      const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-      qqmusic_session->set_cookie(user->cookie);
-
-      if (qqmusic_session->has_login()) {
-        const auto user_info = qqmusic_api::user::get_user_info();
-        if (user_info.code == 0 && user_info.subcode == 0) {
-          display_name_ = display_name_from(user_info);
-          avatar_url_ = user_info.data.creator.headpic;
-          yuri_music_db->execute(
-            "UPDATE user SET nick_name = ?, avatar_url = ? WHERE qq = ? AND cookie = ?",
-            {
-              display_name_,
-              avatar_url_,
-              qqmusic_session->qq(),
-              qqmusic_session->cookie(),
-            }
-          );
-          logged_in_ = true;
-          status_text_.clear();
-        } else {
-          logged_in_ = false;
-          status_text_ = "登录状态已失效，请重新登录";
-        }
       } else {
-        logged_in_ = false;
-        status_text_ = "登录状态已失效，请重新登录";
+        qqmusic_session->set_cookie(user->cookie);
+
+        if (qqmusic_session->has_login()) {
+          const auto profile = qqmusic_api::user::get_user_info();
+          if (profile.code == 0 && profile.subcode == 0) {
+            user->nick_name = display_name_from(profile);
+            user->avatar_url = profile.data.creator.headpic;
+            yuri_music_db->execute(
+              "UPDATE user SET nick_name = ?, avatar_url = ? WHERE qq = ?;",
+              {
+                user->nick_name,
+                user->avatar_url,
+                user->qq,
+              }
+            );
+            login_success(user.value());
+          }
+        }
       }
     } catch (const std::exception &e) {
-      status_text_ = "登录状态验证失败，请稍后重试";
-      logged_in_ = false;
+      status_text = "登录状态验证失败，请稍后重试";
       yuri::warn("验证 QQ 音乐登录状态失败: {}", e.what());
     }
-
-    status_changed.emit();
   });
+}
+
+void UserProfileStore::logout() noexcept {
+  yuri::info("logout user profile store");
+  thread_manager->addTask([this] {
+    const std::lock_guard lock(reload_mutex_);
+    try {
+      yuri_music_db->execute("UPDATE user SET cookie = '' WHERE qq = ?", { user_.qq });
+    } catch (const std::exception &e) {
+      yuri::warn("清除 QQ 音乐 Cookie 失败: {}", e.what());
+    }
+
+    qqmusic_session->set_cookie("");
+    status_text = "登录后显示 QQ 音乐昵称";
+  });
+}
+
+void UserProfileStore::login_success(const User &user) {
+  user_ = user;
+  nick_name = user.nick_name;
+  avatar_url = user.avatar_url;
+  status = LoginStatus::LoggedIn;
+  status_text = "";
+  logged_in = true;
+  user_changed.emit(user);
 }
 
 /**

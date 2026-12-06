@@ -33,7 +33,6 @@ public:
    */
   explicit FavoritesPage(Widget *parent = nullptr);
 
-
   /**
    * 绘制我喜欢背景。
    * @param canvas Skia 绘制画布
@@ -118,16 +117,18 @@ FavoritesPage::FavoritesPage(Widget *parent) :
   subtitle->set_fixed_height(24.0f);
 
   items_ = new ScrollArea(content);
-  events().store(items_->scroll_changed.connect(
-    [this](const float offset) { on_scroll_changed(offset); }
-  ));
-  events().store(store::user_profile_store->status_changed.connect([this] { load_more(); }));
-  events().store(song_context_menu_->item_clicked.connect(
-    [this](const std::size_t index) { on_song_context_menu_item_clicked(index); }
-  ));
-  events().store(bass24_player().song_changed.connect(
-    [this](const std::shared_ptr<const SongInfo> &info) { on_current_song_changed(info); }
-  ));
+
+  // 连接信号
+  connect<&FavoritesPage::on_scroll_changed>(items_->scroll_changed);
+  connect<&FavoritesPage::on_song_context_menu_item_clicked>(song_context_menu_->item_clicked);
+  connect<&FavoritesPage::on_current_song_changed>(bass24_player().song_changed);
+
+  // 只有已登录才能取到“我喜欢”歌单
+  events().store(store::user_profile_store->logged_in.bind([this](const bool logged_in) {
+    if (logged_in) {
+      load_more();
+    }
+  }));
 }
 
 void FavoritesPage::paint(SkCanvas *canvas) {
@@ -210,12 +211,12 @@ void FavoritesPage::show_loaded_songs(const std::size_t count) {
   for (auto index = first; index < end; ++index) {
     const auto song = playlist_source_->song(index);
     auto *const item = new SongItem(static_cast<int>(index), song, false, items_);
-    item->events().store(item->doubleClicked.connect(
-      [this](SongItem *song) { on_song_double_clicked(song); }
-    ));
-    item->events().store(item->contextMenuRequested.connect(
-      [this](SongItem *song) { on_song_context_menu_requested(song); }
-    ));
+    item->events().store(item->doubleClicked.connect([this](SongItem *song) {
+      on_song_double_clicked(song);
+    }));
+    item->events().store(item->contextMenuRequested.connect([this](SongItem *song) {
+      on_song_context_menu_requested(song);
+    }));
     song_items_.push_back(item);
     if (selected_item_ == nullptr && !current_song_mid_.empty() && song.mid == current_song_mid_) {
       selected_item_ = item;
