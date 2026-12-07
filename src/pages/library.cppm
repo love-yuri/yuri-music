@@ -16,7 +16,7 @@ public:
    */
   explicit LibraryPage(Widget *parent = nullptr);
 
-  /** 获取通往个人信息页的按钮。 */
+  /** 获取通往 QQ 音乐账号设置的按钮。 */
   [[nodiscard]] Button &profile_button() const {
     return *profile_button_;
   }

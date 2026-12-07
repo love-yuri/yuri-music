@@ -2,13 +2,14 @@ export module pages:profile_validity;
 
 import yuri.ui;
 import yuri.ui.dsl;
+import std;
 
 using namespace ui::layout;
 using namespace ui::widgets;
 
 export namespace pages {
 
-/** 组合有效期文字和进度条。 */
+/** 显示登录凭证的剩余有效期。 */
 class ProfileValidity final : public Border {
 public:
   /**
@@ -16,47 +17,43 @@ public:
    * @param parent 父控件
    */
   explicit ProfileValidity(Widget *parent);
+
+  /**
+   * 更新剩余有效期文案。
+   * @param text 剩余有效期文案
+   */
+  void set_remaining_text(std::string_view text) const;
+
+private:
+  Label *remaining_; // 剩余有效期文案
 };
 
 } // namespace pages
 
 pages::ProfileValidity::ProfileValidity(Widget *parent) : Border(parent) {
+  namespace dsl = ui::dsl;
   set_variant(CardVariant::Inset);
 
-  auto *const content = new Widget(this);
-  auto *const column = new VBoxLayout(VerticalAlignment::Top);
-  column->set_spacing(6.0f);
-  content->set_layout(column);
+  const auto &colors = ui::theme::theme().colors;
+  dsl::mount_into(
+    *this,
+    dsl::HBox().spacing(8).children(
+      dsl::Label("登录有效期")
+        .size(13)
+        .color(colors.text_title)
+        .content_align(Alignment::CenterLeft),
+      dsl::Label("登录后查看")
+        .size(12)
+        .color(colors.text_muted)
+        .content_align(Alignment::CenterRight)
+        .halignment(HorizontalAlignment::Right)
+        .ref(remaining_)
+    )
+  );
+}
 
-  const auto &colors = ui::theme::theme().colors; // 主题颜色令牌
-
-  auto *const heading = new Widget(content);
-  auto *const row = new HBoxLayout();
-  row->set_spacing(8.0f);
-  heading->set_layout(row);
-  auto *const title = new Label("登录有效期", heading);
-  title->set_style({ .font_size = 13.0f, .color = colors.text_title });
-  title->set_context_alignment(Alignment::CenterLeft);
-  auto *const remaining = new Label("剩余 —", heading);
-  remaining->set_style({ .font_size = 12.0f, .color = colors.text_muted });
-  remaining->set_context_alignment(Alignment::CenterRight);
-  remaining->set_horizontal_alignment(HorizontalAlignment::Right);
-
-  auto *const status = new Label("登录后查看", content);
-  status->set_role(LabelRole::Body);
-  status->set_context_alignment(Alignment::CenterLeft);
-  auto *const progress = new ProgressBar(content);
-  progress->set_colors(colors.track, colors.accent);
-  progress->set_margin(Insets::from_top(4.0f));
-
-  auto *const details = new Widget(content);
-  details->set_layout(new HBoxLayout());
-  auto *const start = new Label("生效日期 —", details);
-  start->set_style({ .font_size = 12.0f, .color = colors.text_muted });
-  start->set_context_alignment(Alignment::CenterLeft);
-  auto *const used = new Label("已使用 —", details);
-  used->set_style({ .font_size = 12.0f, .color = colors.text_muted });
-  used->set_context_alignment(Alignment::CenterRight);
+void pages::ProfileValidity::set_remaining_text(const std::string_view text) const {
+  remaining_->set_text(text);
 }
 
 export namespace pages {
@@ -65,9 +62,9 @@ export namespace pages {
  * 创建登录有效期区块的自定义节点。
  * @return 自定义节点
  */
-ui::dsl::Custom ProfileValidity() {
+ui::dsl::Custom profile_validity() {
   return ui::dsl::custom([](Widget &parent) {
-    return new class ProfileValidity(&parent);
+    return new ProfileValidity(&parent);
   });
 }
 
