@@ -33,11 +33,10 @@ private:
 pages::ProfileValidity::ProfileValidity(Widget *parent) : Border(parent) {
   namespace dsl = ui::dsl;
   set_variant(CardVariant::Inset);
-
   const auto &colors = ui::theme::theme().colors;
-  dsl::mount_into(
-    *this,
-    dsl::HBox().spacing(8).children(
+  dsl::HBox()
+    .spacing(8)
+    .children(
       dsl::Label("登录有效期")
         .size(13)
         .color(colors.text_title)
@@ -49,7 +48,7 @@ pages::ProfileValidity::ProfileValidity(Widget *parent) : Border(parent) {
         .halignment(HorizontalAlignment::Right)
         .ref(remaining_)
     )
-  );
+    .mount(this);
 }
 
 void pages::ProfileValidity::set_remaining_text(const std::string_view text) const {

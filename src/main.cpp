@@ -12,5 +12,6 @@ int main() {
   MainWindow window;
   window.show();
   app.add(&window);
+  store::user_profile_store->reload();
   app.run();
 }

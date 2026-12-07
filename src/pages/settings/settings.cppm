@@ -32,6 +32,9 @@ private:
   /** 打开扫码面板并获取新的二维码。 */
   void show_qr_panel() const;
 
+  /** 退出登录 */
+  void log_out() const;
+
   /** 返回账号设置。 */
   void show_account_panel() const;
 
@@ -80,9 +83,7 @@ pages::SettingsPage::SettingsPage(Widget *parent) : Border(parent) {
       dsl::Border().background(kCard).radius(24).padding(24, 22).width(420).hcenter().children(
         dsl::VBox(Alignment::Top)
           .children(
-            Profile_qr()
-              .ref(qr_)
-              .hidden(),
+            Profile_qr().ref(qr_).hidden(),
             dsl::VBox(Alignment::Top)
               .ref(account_)
               .children(
@@ -107,14 +108,15 @@ pages::SettingsPage::SettingsPage(Widget *parent) : Border(parent) {
                   .size(13)
                   .color(kMuted)
                   .content_align(Alignment::Center),
-                profile_validity().ref(validity_).margin(0, 12),
+                profile_validity().ref(validity_).margin(6, 8),
                 dsl::PrimaryButton("QQ 音乐扫码登录")
                   .ref(login_button_)
                   .height(42)
                   .on_click<&SettingsPage::show_qr_panel>(this),
-                dsl::SecondaryButton("退出登录").ref(logout_button_).height(42).on_click([] {
-                  store::user_profile_store->logout();
-                })
+                dsl::SecondaryButton("刷新有效期")
+                  .ref(logout_button_)
+                  .height(42)
+                  .on_click<&SettingsPage::log_out>(this)
               )
           )
       )
@@ -141,6 +143,13 @@ void pages::SettingsPage::show_qr_panel() const {
   account_->set_visible(false);
   qr_->set_visible(true);
   qr_->start_login();
+}
+
+void pages::SettingsPage::log_out() const {
+  thread_manager->addTask([] {
+    const auto res = qqmusic_api::auth::refresh();
+    store::user_profile_store->reset_cookie(res.cookie);
+  });
 }
 
 void pages::SettingsPage::show_account_panel() const {
