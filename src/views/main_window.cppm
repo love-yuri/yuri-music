@@ -115,6 +115,19 @@ private:
   static constexpr std::string_view kSettingsPage = "settings";        // 设置页标识
 };
 
+class TestWidget: public Widget {
+public:
+  using Widget::Widget;
+  void paint(SkCanvas *canvas) override {
+  auto p = ui::render::PaintDesc {
+    .color = skia_colors::cyan
+  };
+
+  canvas->drawRect(local_bounds(), p);
+}
+};
+
+
 MainWindow::MainWindow() : Window(1024, 700) {
   set_layout(new VBoxLayout());
   main_area_ = new Widget(this);
@@ -131,6 +144,13 @@ MainWindow::MainWindow() : Window(1024, 700) {
 
   // 注入组件
   injector.addSingleton(player_bar_);
+
+  overlay_ = new NotificationContainer(this);
+  overlay_->set_layout(new VBoxLayout());
+  overlay_->set_margin({10, 8});
+
+  auto b = new Button("yuri is yes", overlay_);
+  b->set_horizontal_alignment(HorizontalAlignment::Center);
 
 #ifdef __linux__
   tray_.emplace(
