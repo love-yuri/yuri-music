@@ -8,6 +8,7 @@ export module sqlite;
 
 import std;
 import struct_reflection;
+import yuri.core;
 
 namespace sqlite {
 
@@ -765,7 +766,7 @@ std::pair<std::string, std::vector<Value>> Query<T>::build_select() const {
  * 打开并返回项目共用的数据库连接。
  * @return 项目数据库连接
  */
-Database *instance() {
+export Database *instance() {
   constexpr std::int64_t kSchemaVersion = 2; // 新增用户表后的数据库版本
   constexpr std::string_view kInitScript = R"sql(
 CREATE TABLE IF NOT EXISTS song_cache (
@@ -789,6 +790,7 @@ PRAGMA user_version = 2;
   return &instance;
 }
 
+/* 不保证初始化 */
 export Database *yuri_music_db = instance(); // 项目数据库连接
 
 } // namespace sqlite

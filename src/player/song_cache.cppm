@@ -3,6 +3,7 @@ export module player:song_cache;
 import qq_music_api;
 import sqlite;
 import std;
+import yuri.core;
 
 using namespace qqmusic_api::song;
 namespace fs = std::filesystem;
@@ -101,10 +102,11 @@ fs::path SongCache::store(
  */
 export SongCache* instance() {
   using namespace sqlite;
-  static SongCache instance { yuri_music_db, "cache" };
+  static SongCache instance { sqlite::instance(), "cache" };
   return &instance;
 }
 
+/* 不保证初始化 */
 export SongCache* song_cache = instance();
 
 } // namespace player
