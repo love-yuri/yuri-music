@@ -2,16 +2,15 @@
 // Created by yuri on 2026/1/31.
 //
 
+import yuri.application;
 import main_window;
-import yuri.glfw;
-import store;
 
-/** 启动音乐主窗口及应用事件循环。 */
+/** 启动音乐主窗口和渲染性能监测窗口。 */
 int main() {
-  glfw::Application app;
+  Application::init();
+
   MainWindow window;
   window.show();
-  app.add(&window);
-  store::user_profile_store->reload();
-  app.run();
+
+  Application::exec();
 }

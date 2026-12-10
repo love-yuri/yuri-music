@@ -12,6 +12,7 @@ import yuri.skia;
 import std;
 import yuri.ui;
 import player;
+import store;
 
 #ifdef __linux__
 import linux_tray;
@@ -143,7 +144,7 @@ MainWindow::MainWindow() : Window(1024, 700) {
   navigation_->pages().show_page("home");
 
   // 注入组件
-  injector.addSingleton(player_bar_);
+  injector.add_singleton(player_bar_);
 
   overlay_ = new NotificationContainer(this);
   overlay_->set_layout(new VBoxLayout());
@@ -151,6 +152,9 @@ MainWindow::MainWindow() : Window(1024, 700) {
 
   auto b = new Button("yuri is yes", overlay_);
   b->set_horizontal_alignment(HorizontalAlignment::Center);
+
+  // reload 界面
+  store::user_profile_store->reload();
 
 #ifdef __linux__
   tray_.emplace(
