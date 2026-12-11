@@ -103,6 +103,7 @@ void pages::ProfileQr::start_login() {
       tip_label_->set_text(status.message);
       if (status.state == auth::QrState::Done) {
         if (store::user_profile_store->reset_cookie(status.cookie)) {
+          NotificationService::service().notify("已登录 QQ 音乐", NotificationType::Success);
           back_->clicked.emit();
         } else {
           tip_label_->set_text("保存登录状态失败，请返回重试");

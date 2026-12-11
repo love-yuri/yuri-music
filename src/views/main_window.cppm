@@ -146,12 +146,9 @@ MainWindow::MainWindow() : Window(1024, 700) {
   // 注入组件
   injector.add_singleton(player_bar_);
 
-  overlay_ = new NotificationContainer(this);
-  overlay_->set_layout(new VBoxLayout());
-  overlay_->set_margin({10, 8});
-
-  auto b = new Button("yuri is yes", overlay_);
-  b->set_horizontal_alignment(HorizontalAlignment::Center);
+  // 通知挂在主窗口的覆盖层上，从右上角出现
+  set_overlay(new NotificationContainer());
+  overlay_->set_margin(Insets(20.0f, 16.0f));
 
   // reload 界面
   store::user_profile_store->reload();

@@ -116,6 +116,10 @@ void UserProfileStore::reload() noexcept {
         }
       }
       clear_session(LoginStatus::Expired, "登录状态已失效，请重新登录");
+      // 失效只发生在恢复登录态时，提示用户需要重新扫码
+      NotificationService::service().notify(
+        "QQ 音乐登录状态已失效，请重新登录", NotificationType::Warning
+      );
     } catch (const std::exception &e) {
       clear_session(LoginStatus::LoggedOut, "登录状态验证失败，请稍后重试");
       yuri::warn("验证 QQ 音乐登录状态失败: {}", e.what());

@@ -564,6 +564,9 @@ PerformanceWindow::PerformanceWindow(const int width, const int height) :
   set_size_limits(420, 680);
   set_dark_title_bar(true);
   setup_ui();
+  // 通知挂在窗口的覆盖层上，颜色跟随工具窗口的深色主题
+  set_overlay(new NotificationContainer(theme_.colors));
+  overlay_->set_margin(Insets(18.0f, 16.0f));
   sample_stats();
 
   sampler_ = std::make_unique<ui::UiTimer>(kSampleInterval, [this] {

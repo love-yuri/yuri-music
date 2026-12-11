@@ -9,6 +9,7 @@ import qq_music_api;
 import std;
 import yuri.core;
 import yuri.ui.runtime;
+import yuri.ui.widgets;
 import :song_cache;
 
 namespace player {
@@ -171,6 +172,9 @@ void AudioPlayer::play_song_auto(const SongInfo &song_info) {
       const auto resolved = resolve_source(song);
       if (!resolved) {
         yuri::warn("未找到可用音源: {}", song.title);
+        ui::widgets::NotificationService::service().notify(
+          std::format("未找到可用音源：{}", song.title), ui::widgets::NotificationType::Warning
+        );
         return;
       }
 
