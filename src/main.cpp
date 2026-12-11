@@ -5,7 +5,7 @@
 import yuri.application;
 import main_window;
 
-/** 启动音乐主窗口和渲染性能监测窗口。 */
+/** 启动音乐主窗口。 */
 int main() {
   Application::init();
 

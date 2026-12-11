@@ -6,6 +6,7 @@ export module main_window;
 
 import components;
 import pages;
+import performance_window;
 import yuri.core;
 import yuri.glfw;
 import yuri.skia;
@@ -55,6 +56,9 @@ public:
    */
   void render(SkCanvas *canvas) final;
 
+  /** 打开渲染性能监测窗口，已打开时仅请求焦点。 */
+  void show_performance_window();
+
 protected:
 #ifdef __linux__
   /** 托盘可用时隐藏主窗口，并取消原生关窗请求。 */
@@ -94,9 +98,13 @@ private:
    */
   void on_page_changed(std::string_view id) const;
 
-  Widget *main_area_ = nullptr;                // 主内容与播放栏的布局容器
-  NavigationView *navigation_ = nullptr;       // 侧栏和页面容器
-  components::PlayerBar *player_bar_ = nullptr; // 底部播放栏
+  /** 主窗口关闭时一并关闭辅助窗口，应用随之退出。 */
+  void close_auxiliary_windows() const;
+
+  std::unique_ptr<PerformanceWindow> performance_window_; // 渲染性能监测窗口
+  Widget *main_area_ = nullptr;                           // 主内容与播放栏的布局容器
+  NavigationView *navigation_ = nullptr;                  // 侧栏和页面容器
+  components::PlayerBar *player_bar_ = nullptr;           // 底部播放栏
 #ifdef __linux__
   std::optional<LinuxTray> tray_; // 应用运行期间的系统托盘
   bool hidden_to_tray_ = false;   // 主窗口是否隐藏到托盘
@@ -137,6 +145,9 @@ MainWindow::MainWindow() : Window(1024, 700) {
   set_overlay(new NotificationContainer());
   overlay_->set_margin(Insets(20.0f, 16.0f));
 
+  // 主窗口是应用退出的依据，它关闭后辅助窗口不再保留
+  connect<&MainWindow::close_auxiliary_windows>(closed);
+
   // reload 界面
   store::user_profile_store->reload();
 
@@ -161,6 +172,31 @@ MainWindow::~MainWindow() {
   tray_.reset();
 #endif
   player::bass24_player().stop();
+  // 事件循环已经退出，辅助窗口随之销毁，关闭后不再需要推迟析构
+  events().clear();
+  performance_window_.reset();
+}
+
+void MainWindow::show_performance_window() {
+  if (performance_window_) {
+    performance_window_->focus();
+    return;
+  }
+
+  performance_window_ = std::make_unique<PerformanceWindow>();
+  connect(performance_window_->closed, [this] {
+    // 关闭信号发出时窗口仍在释放渲染资源，推迟到下一轮事件循环再析构
+    ui::dispatcher.post([this] {
+      performance_window_.reset();
+    });
+  });
+  performance_window_->show();
+}
+
+void MainWindow::close_auxiliary_windows() const {
+  if (performance_window_) {
+    performance_window_->close();
+  }
 }
 
 #ifdef __linux__
@@ -221,7 +257,10 @@ void MainWindow::setup_navigation() {
 
   add_page("favorites", "我喜欢", kFavoritesSvg, *favorites_page);
   add_page("recent", "最近播放", kRecentSvg, *new pages::RecentPage(pages));
-  add_page(kSettingsPage, "设置", kSettingsSvg, *new pages::SettingsPage(pages));
+
+  auto *const settings_page = new pages::SettingsPage(pages);
+  connect<&MainWindow::show_performance_window>(settings_page->performance_button().clicked);
+  add_page(kSettingsPage, "设置", kSettingsSvg, *settings_page);
 }
 
 void MainWindow::add_page(
