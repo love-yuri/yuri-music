@@ -5,6 +5,7 @@
 export module main_window;
 
 import components;
+import lyrics_window;
 import pages;
 import performance_window;
 import yuri.core;
@@ -59,6 +60,9 @@ public:
   /** 打开渲染性能监测窗口，已打开时仅请求焦点。 */
   void show_performance_window();
 
+  /** 切换桌面歌词窗口的显示状态。 */
+  void toggle_lyrics_window();
+
 protected:
 #ifdef __linux__
   /** 托盘可用时隐藏主窗口，并取消原生关窗请求。 */
@@ -102,6 +106,7 @@ private:
   void close_auxiliary_windows() const;
 
   std::unique_ptr<PerformanceWindow> performance_window_; // 渲染性能监测窗口
+  std::unique_ptr<LyricsWindow> lyrics_window_;           // 桌面歌词窗口
   Widget *main_area_ = nullptr;                           // 主内容与播放栏的布局容器
   NavigationView *navigation_ = nullptr;                  // 侧栏和页面容器
   components::PlayerBar *player_bar_ = nullptr;           // 底部播放栏
@@ -175,6 +180,7 @@ MainWindow::~MainWindow() {
   // 事件循环已经退出，辅助窗口随之销毁，关闭后不再需要推迟析构
   events().clear();
   performance_window_.reset();
+  lyrics_window_.reset();
 }
 
 void MainWindow::show_performance_window() {
@@ -193,9 +199,23 @@ void MainWindow::show_performance_window() {
   performance_window_->show();
 }
 
+void MainWindow::toggle_lyrics_window() {
+  if (!lyrics_window_) {
+    lyrics_window_ = std::make_unique<LyricsWindow>();
+    // 歌词窗口隐藏后，播放栏的歌词按钮同步取消选中
+    connect(lyrics_window_->visibility_changed, [this](const bool visible) {
+      player_bar_->set_lyrics_active(visible);
+    });
+  }
+  lyrics_window_->toggle();
+}
+
 void MainWindow::close_auxiliary_windows() const {
   if (performance_window_) {
     performance_window_->close();
+  }
+  if (lyrics_window_) {
+    lyrics_window_->close();
   }
 }
 
@@ -254,6 +274,8 @@ void MainWindow::setup_navigation() {
   connect<&player::PlaylistPlayer::previous>(player_bar_->previous_clicked, &playlist);
   connect<&player::PlaylistPlayer::next>(player_bar_->next_clicked, &playlist);
   connect<&player::PlaylistPlayer::set_random>(player_bar_->playback_mode_changed, &playlist);
+  // 播放栏的歌词按钮开关桌面歌词窗口
+  connect<&MainWindow::toggle_lyrics_window>(player_bar_->lyrics_clicked);
 
   add_page("favorites", "我喜欢", kFavoritesSvg, *favorites_page);
   add_page("recent", "最近播放", kRecentSvg, *new pages::RecentPage(pages));

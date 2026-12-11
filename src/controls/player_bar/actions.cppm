@@ -21,10 +21,13 @@ public:
 
   static constexpr float kSize = 32.0f; // 歌词按钮边长
 
-private:
-  /** 切换选中状态并更新按钮样式。 */
-  void toggle();
+  /**
+   * 更新选中状态和按钮样式。
+   * @param active 桌面歌词是否显示
+   */
+  void set_active(bool active);
 
+private:
   /** 根据当前选中状态应用样式。 */
   void update_style();
 
@@ -44,6 +47,14 @@ public:
    */
   explicit PlayerActions(Widget *parent);
 
+  Signal<> lyrics_clicked; // 桌面歌词开关点击
+
+  /**
+   * 同步桌面歌词开关的选中状态。
+   * @param active 桌面歌词是否显示
+   */
+  void set_lyrics_active(bool active) const;
+
   /** 根据可用空间显示歌词按钮。 */
   void layout_children() override;
 
@@ -59,18 +70,17 @@ LyricsButton::LyricsButton(Widget *parent) : Button("词", parent) {
   set_fixed_size(kSize, kSize);
   set_vertical_alignment(VerticalAlignment::Center);
   render_text_.set_font(font::bold_font);
-  events().store(clicked.connect([this] { toggle(); }));
-
   update_style();
 }
 
-void LyricsButton::toggle() {
-  selected_ = !selected_;
+void LyricsButton::set_active(const bool active) {
+  if (selected_ == active) return;
+  selected_ = active;
   update_style();
 }
 
 void LyricsButton::update_style() {
-  const ButtonStyle normal{
+  const ButtonStyle normal {
     .background = selected_ ? kAccent : skia_colors::transparent,
     .border = selected_ ? kAccent : kTextMuted,
     .foreground = selected_ ? skia_colors::white : kTextPrimary,
@@ -87,6 +97,12 @@ void LyricsButton::update_style() {
 
 PlayerActions::PlayerActions(Widget *parent) : Widget(parent), lyrics_(new LyricsButton(this)) {
   set_layout(new HBoxLayout(HorizontalAlignment::Right));
+  // 选中状态由桌面歌词窗口的显示状态决定，这里只转发点击
+  forwarded_signal(lyrics_->clicked, lyrics_clicked);
+}
+
+void PlayerActions::set_lyrics_active(const bool active) const {
+  lyrics_->set_active(active);
 }
 
 void PlayerActions::layout_children() {

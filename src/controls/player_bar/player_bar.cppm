@@ -36,6 +36,13 @@ public:
   Signal<> previous_clicked;          // 上一首
   Signal<> next_clicked;              // 下一首
   Signal<bool> playback_mode_changed; // 是否切换到随机播放
+  Signal<> lyrics_clicked;            // 桌面歌词开关点击
+
+  /**
+   * 同步桌面歌词开关的选中状态。
+   * @param active 桌面歌词是否显示
+   */
+  void set_lyrics_active(bool active) const;
 
   /**
    * 点击浮层和音量按钮之外时关闭浮层。
@@ -96,6 +103,7 @@ private:
   Widget *content_;                         // 随入场动画移动的控件容器
   TrackInfo *track_;                        // 左侧歌曲信息
   PlaybackControls *controls_;              // 中间播放控件
+  PlayerActions *actions_;                  // 右侧桌面歌词等附加操作
   VolumeSliderPopup *volume_popup_;         // 挂在根窗口上的音量浮层
   float reveal_ = 0.0f;                     // 滑入与淡入进度
   std::uint64_t last_position_sync_us_ = 0; // 上次采样播放进度的时间
@@ -103,39 +111,35 @@ private:
 
 PlayerBar::PlayerBar(Widget *parent) :
   Widget(parent), content_(new Widget(this)), track_(new TrackInfo(content_)),
-  controls_(new PlaybackControls(content_)),
+  controls_(new PlaybackControls(content_)), actions_(new PlayerActions(content_)),
   volume_popup_(new VolumeSliderPopup(root_widget())) {
   constexpr float kSidePadding = 34.0f;
   constexpr float kSidePreferredWidth = 48.0f;
-  auto *const actions = new PlayerActions(content_);
   // 两侧拥有相同的伸缩起点，中央播放键随窗口中线移动。
   track_->set_preferred_width(kSidePreferredWidth);
-  actions->set_preferred_width(kSidePreferredWidth);
+  actions_->set_preferred_width(kSidePreferredWidth);
   track_->set_margin(Insets::from_left(kSidePadding));
-  actions->set_margin(Insets::from_right(kSidePadding));
+  actions_->set_margin(Insets::from_right(kSidePadding));
   content_->set_layout(new HBoxLayout);
   set_fixed_height(86.0f);
   set_visible(false);
 
-  events().store(controls_->previous_clicked.connect([this] { previous_clicked.emit(); }));
-  events().store(controls_->next_clicked.connect([this] { next_clicked.emit(); }));
-  events().store(
-    controls_->playback_mode_changed.connect([this](const bool random) {
-      playback_mode_changed.emit(random);
-    })
-  );
-  events().store(controls_->volume_clicked.connect([this] { toggle_volume_popup(); }));
-  auto &audio = player::bass24_player();
-  events().store(audio.song_changed.connect(
-    [this](const std::shared_ptr<const SongInfo> &song) { on_song_changed(song); }
-  ));
-  events().store(audio.state_changed.connect(
-    [this](const player::PlaybackState state) { on_state_changed(state); }
-  ));
+  // 连接信号
+  forwarded_signal(controls_->previous_clicked, previous_clicked);
+  forwarded_signal(controls_->next_clicked, next_clicked);
+  forwarded_signal(controls_->playback_mode_changed, playback_mode_changed);
+  forwarded_signal(actions_->lyrics_clicked, lyrics_clicked);
+  connect<&PlayerBar::toggle_volume_popup>(controls_->volume_clicked);
+  connect<&PlayerBar::on_song_changed>(player::bass24_player().song_changed);
+  connect<&PlayerBar::on_state_changed>(player::bass24_player().state_changed);
 }
 
 PlayerBar::~PlayerBar() {
   animation_manager->cancel(this);
+}
+
+void PlayerBar::set_lyrics_active(const bool active) const {
+  actions_->set_lyrics_active(active);
 }
 
 void PlayerBar::dismiss_volume_popup_at(const float x, const float y) const {
