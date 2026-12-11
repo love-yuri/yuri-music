@@ -100,13 +100,13 @@ QuickCard::QuickCard(
 
 void QuickCard::on_mouse_enter(const float x, const float y) {
   Button::on_mouse_enter(x, y);
-  if (enabled()) window()->setCursor(glfw::CursorType::Hand);
+  if (enabled()) window()->set_cursor(glfw::CursorType::Hand);
   start_animation(hover_t, 1.0f, 180.0f, &hover_t, CubicBezier::EaseOut());
 }
 
 void QuickCard::on_mouse_leave(const float x, const float y) {
   Button::on_mouse_leave(x, y);
-  window()->setCursor(glfw::CursorType::Arrow);
+  window()->set_cursor(glfw::CursorType::Arrow);
   start_animation(hover_t, 0.0f, 220.0f, &hover_t, CubicBezier::EaseOut());
 }
 

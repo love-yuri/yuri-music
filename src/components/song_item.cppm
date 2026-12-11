@@ -275,7 +275,7 @@ void SongItem::on_mouse_enter(float x, float y) {
 }
 
 void SongItem::on_mouse_leave(float x, float y) {
-  window()->setCursor(glfw::CursorType::Arrow);
+  window()->set_cursor(glfw::CursorType::Arrow);
   // 悬浮背景渐出（比渐入稍慢，体感更柔和）
   start_animation(hover_t, 0.0f, 280.0f, &hover_t, CubicBezier::EaseOut());
   // 按下效果归零
@@ -337,9 +337,9 @@ void SongItem::on_mouse_left_released(const float x, const float y) {
 void SongItem::on_mouse_move(const float x, const float y) {
   if (!hovered_) return;
   if (isOverHeart(x, y) || isOverMore(x, y)) {
-    window()->setCursor(glfw::CursorType::Hand);
+    window()->set_cursor(glfw::CursorType::Hand);
   } else {
-    window()->setCursor(glfw::CursorType::Arrow);
+    window()->set_cursor(glfw::CursorType::Arrow);
   }
 }
 

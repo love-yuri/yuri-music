@@ -469,7 +469,7 @@ void LyricsWindow::on_mouse_left_released(float, float) {
 void LyricsWindow::on_mouse_move(const float x, const float y) {
   if (!dragging_) {
     if (!menu_->visible()) {
-      setCursor(CursorType::Move);
+      set_cursor(CursorType::Move);
     }
     return;
   }
@@ -483,11 +483,11 @@ void LyricsWindow::on_mouse_move(const float x, const float y) {
 }
 
 void LyricsWindow::on_mouse_enter(float, float) {
-  setCursor(CursorType::Move);
+  set_cursor(CursorType::Move);
 }
 
 void LyricsWindow::on_mouse_leave(float, float) {
-  setCursor(CursorType::Arrow);
+  set_cursor(CursorType::Arrow);
 }
 
 void LyricsWindow::on_mouse_right_pressed(float, float) {
@@ -602,5 +602,5 @@ void LyricsWindow::on_menu_clicked(const std::size_t index) {
   resize_for_font();
   request_redraw();
   // 菜单关闭后鼠标仍在歌词上，恢复移动光标
-  setCursor(CursorType::Move);
+  set_cursor(CursorType::Move);
 }
