@@ -82,9 +82,9 @@ private:
    */
   void seek(float ratio);
 
-  Label *elapsed_;           // 已播放时间
+  Label *elapsed_;          // 已播放时间
   PlayerSlider *slider_;    // 播放进度滑条
-  Label *total_;             // 总时长
+  Label *total_;            // 总时长
   double duration_ = 0.0;   // 当前歌曲时长
   int elapsed_seconds_ = 0; // 最近显示的已播放秒数
 };
@@ -102,7 +102,6 @@ public:
    * @param parent 父控件
    */
   explicit PlaybackControls(Widget *parent);
-
 
   /**
    * 重置新歌曲的进度条。
@@ -227,7 +226,7 @@ ProgressRow::ProgressRow(Widget *parent) :
   total_->set_context_alignment(Alignment::CenterLeft);
   slider_->set_margin(Insets(6.0f, 0.0f));
   slider_->set_preferred_width(180.0f);
-  events().store(slider_->value_changed.connect([this](const float ratio) { seek(ratio); }));
+  connect<&ProgressRow::seek>(slider_->value_changed);
 }
 
 void ProgressRow::reset(const std::string_view duration) {
@@ -274,13 +273,12 @@ PlaybackControls::PlaybackControls(Widget *parent) :
   volume_ = new TransportButton(TransportIcon::Volume, false, tray_);
   progress_ = new ProgressRow(this);
 
-  events().store(mode_->clicked.connect([this] { toggle_playback_mode(); }));
-  events().store(previous->clicked.connect([this] { previous_clicked.emit(); }));
-  auto &audio = player::bass24_player();
-  events().store(play_->clicked.connect([&audio] { audio.toggle(); }));
-  events().store(audio.volume_changed.connect([this](const float volume) { set_volume(volume); }));
-  events().store(next->clicked.connect([this] { next_clicked.emit(); }));
-  events().store(volume_->clicked.connect([this] { volume_clicked.emit(); }));
+  connect<&PlaybackControls::toggle_playback_mode>(mode_->clicked);
+  forwarded_signal(previous->clicked, previous_clicked);
+  forwarded_signal(next->clicked, next_clicked);
+  forwarded_signal(volume_->clicked, volume_clicked);
+  connect<&player::AudioPlayer::toggle>(play_->clicked, &player::bass24_player());
+  connect<&PlaybackControls::set_volume>(player::bass24_player().volume_changed);
 }
 
 void PlaybackControls::reset_progress(const std::string_view duration) {

@@ -116,19 +116,6 @@ private:
   static constexpr std::string_view kSettingsPage = "settings";        // 设置页标识
 };
 
-class TestWidget: public Widget {
-public:
-  using Widget::Widget;
-  void paint(SkCanvas *canvas) override {
-  auto p = ui::render::PaintDesc {
-    .color = skia_colors::cyan
-  };
-
-  canvas->drawRect(local_bounds(), p);
-}
-};
-
-
 MainWindow::MainWindow() : Window(1024, 700) {
   set_layout(new VBoxLayout());
   main_area_ = new Widget(this);
@@ -155,8 +142,16 @@ MainWindow::MainWindow() : Window(1024, 700) {
 
 #ifdef __linux__
   tray_.emplace(
-    [this] { ui::dispatcher.post([this] { activate_from_tray(); }); },
-    [this] { ui::dispatcher.post([this] { close(); }); }
+    [this] {
+      ui::dispatcher.post([this] {
+        activate_from_tray();
+      });
+    },
+    [this] {
+      ui::dispatcher.post([this] {
+        close();
+      });
+    }
   );
 #endif
 }
@@ -206,9 +201,7 @@ void MainWindow::setup_navigation() {
   new components::UserProfileCard(&navigation);
 
   auto *const pages = &navigation_->pages();
-  events().store(pages->page_changed.connect(
-    [this](const std::string_view id) { on_page_changed(id); }
-  ));
+  connect<&MainWindow::on_page_changed>(pages->page_changed);
   add_page("home", "首页", kHomeSvg, *new pages::HomePage(pages));
   add_page("recommend", "推荐", kRecommendSvg, *new pages::RecommendPage(pages));
   add_page("browse", "浏览", kBrowseSvg, *new pages::BrowsePage(pages));
@@ -222,11 +215,10 @@ void MainWindow::setup_navigation() {
 
   auto *const favorites_page = new pages::FavoritesPage(pages);
   auto &playlist = player::playlist_player();
-  events().store(player_bar_->previous_clicked.connect([&playlist] { playlist.previous(); }));
-  events().store(player_bar_->next_clicked.connect([&playlist] { playlist.next(); }));
-  events().store(player_bar_->playback_mode_changed.connect(
-    [&playlist](const bool random) { playlist.set_random(random); }
-  ));
+  connect<&player::PlaylistPlayer::previous>(player_bar_->previous_clicked, &playlist);
+  connect<&player::PlaylistPlayer::next>(player_bar_->next_clicked, &playlist);
+  connect<&player::PlaylistPlayer::set_random>(player_bar_->playback_mode_changed, &playlist);
+
   add_page("favorites", "我喜欢", kFavoritesSvg, *favorites_page);
   add_page("recent", "最近播放", kRecentSvg, *new pages::RecentPage(pages));
   add_page(kSettingsPage, "设置", kSettingsSvg, *new pages::SettingsPage(pages));

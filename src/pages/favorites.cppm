@@ -124,11 +124,11 @@ FavoritesPage::FavoritesPage(Widget *parent) :
   connect<&FavoritesPage::on_current_song_changed>(bass24_player().song_changed);
 
   // 只有已登录才能取到“我喜欢”歌单
-  events().store(store::user_profile_store->logged_in.bind([this](const bool logged_in) {
+  bind(store::user_profile_store->logged_in, [this](const bool logged_in) {
     if (logged_in) {
       load_more();
     }
-  }));
+  });
 }
 
 void FavoritesPage::paint(SkCanvas *canvas) {
@@ -211,12 +211,8 @@ void FavoritesPage::show_loaded_songs(const std::size_t count) {
   for (auto index = first; index < end; ++index) {
     const auto song = playlist_source_->song(index);
     auto *const item = new SongItem(static_cast<int>(index), song, false, items_);
-    item->events().store(item->doubleClicked.connect([this](SongItem *song) {
-      on_song_double_clicked(song);
-    }));
-    item->events().store(item->contextMenuRequested.connect([this](SongItem *song) {
-      on_song_context_menu_requested(song);
-    }));
+    connect<&FavoritesPage::on_song_double_clicked>(item->doubleClicked);
+    connect<&FavoritesPage::on_song_context_menu_requested>(item->contextMenuRequested);
     song_items_.push_back(item);
     if (selected_item_ == nullptr && !current_song_mid_.empty() && song.mid == current_song_mid_) {
       selected_item_ = item;
