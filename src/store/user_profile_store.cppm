@@ -10,10 +10,12 @@ import sqlite;
 import yuri.core;
 import yuri.log;
 import yuri.skia.api;
-import yuri.ui.widgets;
+import yuri.ui.core;
+import yuri.ui.components;
 
 using namespace sqlite;
-using namespace ui::widgets;
+using ui::Property;
+using namespace ui::components;
 
 /**
  * 取得 QQ 音乐昵称。

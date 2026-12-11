@@ -6,7 +6,8 @@ export module pages:radio;
 
 import yuri.ui;
 
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace ui::layout;
 
 namespace pages {

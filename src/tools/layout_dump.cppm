@@ -6,11 +6,10 @@ module;
 export module layout_dump;
 
 import std;
-import yuri.ui.widgets;
+import yuri.ui.core;
+import yuri.ui.components;
 
-using namespace ui::widgets;
-
-namespace {
+using ui::Widget;
 
 /**
  * 获取控件的可读类型名，无法反修饰时退回原始名称。
@@ -65,8 +64,6 @@ void dump_widget(const Widget &widget, std::string &out, const std::size_t depth
     dump_widget(*child, out, depth + 1);
   }
 }
-
-} // namespace
 
 /**
  * 导出控件树的布局快照文本，用于回归对比。

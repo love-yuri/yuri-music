@@ -9,7 +9,8 @@ import yuri.core;
 import qq_music_api;
 import std;
 
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace ui::layout;
 
 namespace pages {

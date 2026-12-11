@@ -16,10 +16,10 @@ import :profile_validity;
 import :settings_style;
 
 using namespace ui::layout;
-using namespace ui::widgets;
+using namespace ui;
+using namespace ui::components;
 using namespace ui::theme;
 using namespace skia;
-using namespace ui;
 using render::PaintDesc;
 
 namespace style = pages::settings_style; // 设置界面的样式令牌

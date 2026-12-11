@@ -9,7 +9,8 @@ import yuri.skia;
 import components;
 
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace skia;
 using namespace components;
 

@@ -18,7 +18,7 @@ using namespace glfw;
 using namespace ui;
 using namespace ui::layout;
 using namespace ui::render;
-using namespace ui::widgets;
+using namespace ui::components;
 
 constexpr std::string_view kWindowTitle = "桌面歌词";  // 窗口标题
 constexpr std::string_view kIdleText = "桌面歌词";     // 尚未播放时显示的占位文字

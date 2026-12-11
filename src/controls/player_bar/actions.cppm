@@ -6,7 +6,8 @@ import :player_bar_style;
 
 using namespace skia;
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 
 namespace controls::player_bar {
 

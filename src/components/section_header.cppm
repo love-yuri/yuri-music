@@ -9,7 +9,8 @@ import yuri.skia;
 
 using namespace ui::render;
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace skia;
 
 constexpr SkColor kTextColor = ColorFromARGB(255, 28, 36, 50);

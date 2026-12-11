@@ -22,7 +22,8 @@ import linux_tray;
 
 using namespace skia;
 using namespace glfw;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace ui::layout;
 using namespace ui::render;
 

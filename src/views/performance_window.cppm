@@ -11,7 +11,9 @@ import yuri.ui;
 
 using namespace skia;
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Property;
+using ui::Widget;
+using namespace ui::components;
 
 namespace dsl = ui::dsl;
 namespace theme = ui::theme;

@@ -15,7 +15,8 @@ import :player_bar_volume_popup;
 using namespace skia;
 using namespace ui::animation;
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace controls::player_bar;
 using ui::render::PaintDesc;
 

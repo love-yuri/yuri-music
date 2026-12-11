@@ -11,7 +11,8 @@ import :player_bar_transport_button;
 
 using namespace skia;
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using ui::render::PaintDesc;
 
 /**

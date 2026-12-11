@@ -8,7 +8,8 @@ import yuri.ui;
 import yuri.skia;
 
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace skia;
 
 constexpr float kMenuRadius = 12.0f;             // 导航按钮圆角

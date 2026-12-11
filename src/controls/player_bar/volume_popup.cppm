@@ -9,7 +9,9 @@ import :player_bar_style;
 
 using namespace skia;
 using namespace ui::layout;
-using namespace ui::widgets;
+using namespace ui::components;
+
+using ui::Widget;
 using ui::render::PaintDesc;
 using controls::player_bar::PlayerSlider;
 

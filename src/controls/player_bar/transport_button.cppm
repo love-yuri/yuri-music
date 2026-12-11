@@ -7,7 +7,8 @@ import yuri.ui;
 import :player_bar_style;
 
 using namespace skia;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using ui::render::PaintDesc;
 
 export namespace controls::player_bar {

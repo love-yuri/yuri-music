@@ -18,7 +18,8 @@ using namespace components;
 using namespace skia;
 using namespace ui::layout;
 using namespace ui::render;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace player;
 
 constexpr std::string_view kFavoritesName = "我喜欢"; // “我喜欢”歌单的名称

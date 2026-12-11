@@ -6,7 +6,8 @@ import :settings_style;
 import std;
 
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 
 export namespace pages {
 

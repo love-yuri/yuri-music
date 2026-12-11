@@ -10,7 +10,8 @@ import yuri.glfw.api;
 
 using namespace ui::render;
 using namespace ui::layout;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 using namespace ui::animation;
 using namespace ui::algorithm;
 using namespace skia;

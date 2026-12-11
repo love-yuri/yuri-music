@@ -11,7 +11,8 @@ import yuri.ui;
 using namespace skia;
 using namespace ui::layout;
 using namespace ui::theme;
-using namespace ui::widgets;
+using ui::Widget;
+using namespace ui::components;
 
 /** 设置界面共用的度量、颜色和字号，设置页及其子面板只从这里取值。 */
 export namespace pages::settings_style {
