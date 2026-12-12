@@ -18,12 +18,12 @@ using namespace ui::components;
 namespace dsl = ui::dsl;
 namespace theme = ui::theme;
 
-constexpr float kCardHeight = 200.0f;                        // 单个窗口卡片高度
-constexpr float kCardListHeight = 410.0f;                    // 卡片滚动区域的最小高度
-constexpr float kCardRadius = 14.0f;                         // 卡片圆角
-constexpr float kPanelRadius = 16.0f;                        // 汇总面板圆角
-constexpr float kFrameBudgetMs = 16.7f;                      // 60 FPS 的帧预算
-constexpr std::chrono::milliseconds kSampleInterval { 200 }; // 采样间隔
+constexpr float kCardHeight = 200.0f;            // 单个窗口卡片高度
+constexpr float kCardListHeight = 410.0f;        // 卡片滚动区域的最小高度
+constexpr float kCardRadius = 14.0f;             // 卡片圆角
+constexpr float kPanelRadius = 16.0f;            // 汇总面板圆角
+constexpr float kFrameBudgetMs = 16.7f;          // 60 FPS 的帧预算
+constexpr std::uint64_t kSampleIntervalMs = 200; // 采样间隔，单位为毫秒
 constexpr std::string_view kFooterHint = "空闲帧：无布局、动画和输入的纯重绘帧 · 每 200 ms 采样";
 
 /** 帧率展示值。 */
@@ -327,6 +327,9 @@ private:
   /** 采样一次渲染统计并写入视图模型。 */
   void sample_stats();
 
+  /** 停止采样任务，已交给线程池的最后一次触发由存活标记挡下。 */
+  void stop_sampler();
+
   /**
    * 按快照同步窗口卡片。
    * @param snapshot 渲染性能快照
@@ -344,7 +347,8 @@ private:
   Property<std::string> section_text_ { "正在渲染的窗口 · 0" }; // 卡片区标题
   ScrollArea *card_scroll_ = nullptr;                           // 卡片滚动容器
   KeyedRepeater *card_repeater_ = nullptr;                      // 卡片列表
-  std::unique_ptr<ui::UiTimer> sampler_;                        // 采样定时器
+  std::optional<std::uint32_t> sampler_;                        // 采样定时任务
+  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>();   // 延迟任务使用的窗口存活标记
   bool monitoring_ = false;                                     // 是否已订阅性能监控
 };
 
@@ -571,16 +575,19 @@ PerformanceWindow::PerformanceWindow(const int width, const int height) :
   overlay_->set_margin(Insets(18.0f, 16.0f));
   sample_stats();
 
-  sampler_ = std::make_unique<ui::UiTimer>(kSampleInterval, [this] {
-    sample_stats();
+  // 定时任务在后台线程触发，回到 UI 线程后才能更新视图模型
+  sampler_ = timer::interval(kSampleIntervalMs, [this, lifetime = std::weak_ptr(lifetime_)] {
+    ui::dispatcher.post([this, lifetime] {
+      if (!lifetime.expired()) {
+        sample_stats();
+      }
+    });
   });
   profiling::render_stats->begin_monitoring();
   monitoring_ = true;
 
   connect(closed, [this] {
-    if (sampler_) {
-      sampler_->stop();
-    }
+    stop_sampler();
     if (monitoring_) {
       profiling::render_stats->end_monitoring();
       monitoring_ = false;
@@ -589,12 +596,17 @@ PerformanceWindow::PerformanceWindow(const int width, const int height) :
 }
 
 PerformanceWindow::~PerformanceWindow() {
-  if (sampler_) {
-    sampler_->stop();
-  }
+  stop_sampler();
   if (monitoring_) {
     profiling::render_stats->end_monitoring();
     monitoring_ = false;
+  }
+}
+
+void PerformanceWindow::stop_sampler() {
+  if (sampler_) {
+    timer::cancel(*sampler_);
+    sampler_.reset();
   }
 }
 

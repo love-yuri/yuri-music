@@ -40,10 +40,10 @@ constexpr float kOutlineWidth = 4.0f;     // 歌词描边宽度
 constexpr float kRadius = 18.0f;          // 面板圆角
 constexpr float kBottomGap = 64.0f;       // 初始位置与屏幕工作区底部的距离
 constexpr float kInitialWidth = kHorizontalPadding * 2.0f + kDefaultFontSize * kCharsPerLine;
-constexpr float kInitialHeight = kMinHeight; // 创建窗口时的尺寸，创建后按字号重新计算
-constexpr auto kSyncInterval = std::chrono::milliseconds(50); // 播放时同步歌词的间隔
-constexpr SkColor kTextFill = skia_colors::white;             // 歌词填充颜色
-constexpr SkColor kOutline = ColorFromARGB(200, 22, 26, 34);  // 歌词描边颜色
+constexpr float kInitialHeight = kMinHeight;      // 创建窗口时的尺寸，创建后按字号重新计算
+constexpr std::uint64_t kSyncIntervalMs = 50;     // 播放时同步歌词的间隔，单位为毫秒
+constexpr SkColor kTextFill = skia_colors::white; // 歌词填充颜色
+constexpr SkColor kOutline = ColorFromARGB(200, 22, 26, 34); // 歌词描边颜色
 constexpr SkColor kBaseFill = ColorFromARGB(1, 0, 0, 0); // 平时几乎透明的面板底色，让面板能接收鼠标
 constexpr SkColor kHoverFill = ColorFromARGB(46, 20, 26, 36);      // 悬浮时的面板底色
 constexpr SkColor kHoverBorder = ColorFromARGB(64, 255, 255, 255); // 悬浮时的面板边框颜色
@@ -99,6 +99,9 @@ export class LyricsWindow final : public glfw::TransparentWindow {
 public:
   /** 创建桌面歌词窗口，窗口初始隐藏并停在屏幕工作区的底部居中。 */
   LyricsWindow();
+
+  /** 停止进度同步任务。 */
+  ~LyricsWindow() override;
 
   Signal<bool> visibility_changed; // 桌面歌词显示状态变化事件
 
@@ -186,6 +189,9 @@ private:
   /** 按显示状态和播放状态启停进度同步。 */
   void sync_ticker();
 
+  /** 停止进度同步任务，已交给线程池的最后一次触发由存活标记挡下。 */
+  void stop_ticker();
+
   /** 字号变化后按字号调整窗口尺寸，并保持窗口中心不动。 */
   void resize_for_font() const;
 
@@ -197,7 +203,7 @@ private:
 
   LyricsView *view_;                              // 歌词视图
   ContextMenu *menu_;                             // 右键菜单
-  std::unique_ptr<ui::UiTimer> ticker_;           // 播放时同步歌词的定时器
+  std::optional<std::uint32_t> ticker_;           // 播放时同步歌词的定时任务
   std::vector<qqmusic_api::song::LrcLine> lines_; // 当前歌曲按时间排序的歌词
   std::string song_text_;                         // 歌曲标题与歌手，没有歌词时显示
   std::uint64_t request_id_ = 0;                  // 歌词请求序号，用于丢弃切歌后迟到的结果
@@ -439,6 +445,10 @@ LyricsWindow::LyricsWindow() :
   }
 }
 
+LyricsWindow::~LyricsWindow() {
+  stop_ticker();
+}
+
 bool LyricsWindow::toggle() {
   shown_ = !shown_;
   if (shown_) {
@@ -558,24 +568,33 @@ void LyricsWindow::sync_position() {
   }
 }
 
+void LyricsWindow::stop_ticker() {
+  if (ticker_) {
+    timer::cancel(*ticker_);
+    ticker_.reset();
+  }
+}
+
 void LyricsWindow::sync_ticker() {
   // 显示且正在播放或暂停时持续同步歌词，暂停时拖动进度也要能换行
   const auto state = player::bass24_player().state();
   const bool ticking =
     shown_ && (state == player::PlaybackState::playing || state == player::PlaybackState::paused);
   if (!ticking) {
-    if (ticker_) {
-      ticker_->stop();
-    }
+    stop_ticker();
     return;
   }
   if (ticker_) {
-    ticker_->start();
-  } else {
-    ticker_ = std::make_unique<ui::UiTimer>(kSyncInterval, [this] {
-      sync_position();
-    });
+    return;
   }
+  // 定时任务在后台线程触发，回到 UI 线程后才能访问窗口
+  ticker_ = timer::interval(kSyncIntervalMs, [this, lifetime = std::weak_ptr(lifetime_)] {
+    ui::dispatcher.post([this, lifetime] {
+      if (!lifetime.expired()) {
+        sync_position();
+      }
+    });
+  });
 }
 
 void LyricsWindow::resize_for_font() const {
