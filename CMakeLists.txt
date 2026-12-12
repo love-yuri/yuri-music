@@ -24,6 +24,8 @@ target_sources(${PROJECT_NAME}
 # 链接所需依赖
 include(cmake/yuri-lib.cmake)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # pixel-journey 子目录内的 find_package(PkgConfig) 只作用于子作用域，顶层需单独调用
+    find_package(PkgConfig REQUIRED)
     pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
     target_link_libraries(${PROJECT_NAME} PRIVATE PkgConfig::GIO)
 

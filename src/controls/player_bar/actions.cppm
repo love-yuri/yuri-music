@@ -2,6 +2,7 @@ export module components:player_bar_actions;
 
 import yuri.skia;
 import yuri.ui;
+import yuri.core;
 import :player_bar_style;
 
 using namespace skia;
