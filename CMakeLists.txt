@@ -3,6 +3,13 @@ cmake_minimum_required(VERSION 4.0)
 include(libs/pixel-journey/cmake/toolchain.cmake)
 include(libs/pixel-journey/cmake/cxx_modules.cmake)
 
+# 项目已主动启用 import std 实验性开关（见 cxx_modules.cmake）。
+# CMake 4.4+ 会在生成阶段就 import std 给出实验性警告，故需在顶层作用域永久屏蔽；
+# 该警告使用根作用域记录的状态，不能放进 include()/block() 等诊断作用域里。
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.4")
+    cmake_diagnostic(SET CMD_EXPERIMENTAL IGNORE)
+endif()
+
 project(yuri-music LANGUAGES C CXX)
 
 # 收集模块文件
