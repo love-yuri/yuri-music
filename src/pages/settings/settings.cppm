@@ -10,16 +10,19 @@ import yuri.ui;
 import yuri.ui.dsl;
 import models;
 import qq_music_api;
+import yuri.graphics;
 import store;
 import :profile_qr;
 import :profile_validity;
 import :settings_style;
 
+using namespace yuri;
+
 using namespace ui::layout;
 using namespace ui;
 using namespace ui::components;
 using namespace ui::theme;
-using namespace skia;
+using namespace graphics;
 using render::PaintDesc;
 
 namespace style = pages::settings_style; // 设置界面的样式令牌
@@ -62,7 +65,7 @@ public:
    * 先绘制页面背景，再由滚动区域绘制内容和滚动条。
    * @param canvas 目标画布
    */
-  void render(SkCanvas *canvas) override;
+  void render(Canvas *canvas) override;
 
 private:
   /** 打开扫码面板并获取新的二维码。 */
@@ -147,7 +150,7 @@ void CenteredColumn::layout_children() {
   auto &column = *children().front();
   const auto column_width = std::min(style::kColumnWidth, std::max(0.0f, width_));
   column.set_geometry(
-    (width_ - column_width) * 0.5f, 0.0f, column_width, column.desired_size().height()
+    (width_ - column_width) * 0.5f, 0.0f, column_width, column.desired_size().height
   );
   Widget::layout_children();
 }
@@ -287,11 +290,11 @@ void pages::SettingsPage::layout_children() {
   ScrollArea::layout_children();
 }
 
-void pages::SettingsPage::render(SkCanvas *canvas) {
+void pages::SettingsPage::render(Canvas *canvas) {
   // 滚动区域在绘制内容之后才调用 paint，页面背景只能画在内容之前
   canvas->save();
   canvas->translate(x_, y_);
-  canvas->drawRect(SkRect::MakeWH(width_, height_), PaintDesc { .color = kPage });
+  canvas->draw_rect(Rect::make_wh(width_, height_), PaintDesc { .color = kPage });
   canvas->restore();
   ScrollArea::render(canvas);
 }

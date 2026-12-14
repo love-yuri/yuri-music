@@ -8,10 +8,13 @@ import models;
 import qq_music_api;
 import sqlite;
 import yuri.core;
+import yuri.graphics;
 import yuri.log;
-import yuri.skia.api;
 import yuri.ui.core;
 import yuri.ui.components;
+import yuri.ui.runtime;
+
+using namespace yuri;
 
 using namespace sqlite;
 using ui::Property;
@@ -51,7 +54,7 @@ public:
   Property<std::string> avatar_url;
 
   /** 个人资料页和侧栏共用的头像 */
-  Property<skia::sk_sp<skia::SkImage>> avatar_image;
+  Property<graphics::ImagePtr> avatar_image;
 
   /**
    * 重新加载信息
@@ -84,8 +87,28 @@ private:
    */
   void clear_session(LoginStatus new_status, std::string_view message);
 
+  /**
+   * 在 UI 线程发布已登录的资料。界面通过属性订阅这些状态，控件只能在 UI 线程访问，
+   * 而登录态的验证在后台线程完成。
+   * @param user 已登录的账号
+   */
+  void publish_login(const User &user);
+
+  /**
+   * 在 UI 线程发布未登录状态。
+   * @param new_status 登录状态
+   * @param message 状态提示
+   */
+  void publish_logout(LoginStatus new_status, std::string_view message);
+
+  /**
+   * 在后台下载并解码头像，回到 UI 线程后发布。
+   * @param url 头像地址，结果到达时账号已换成别的头像则丢弃
+   */
+  void load_avatar(std::string url);
+
   std::mutex reload_mutex_; // 串行化登录态恢复与验证
-  User user_;               // 当前账号
+  User user_;               // 当前账号，只在持有 reload_mutex_ 时访问
 };
 
 void UserProfileStore::reload() noexcept {
@@ -117,7 +140,7 @@ void UserProfileStore::reload() noexcept {
           return;
         }
       }
-      clear_session(LoginStatus::Expired, "登录状态已失效，请重新登录");
+      clear_session(LoginStatus::Expired, "登录状态已失效，请重新扫码");
       // 失效只发生在恢复登录态时，提示用户需要重新扫码
       NotificationService::service().notify(
         "QQ 音乐登录状态已失效，请重新登录", NotificationType::Warning
@@ -166,7 +189,9 @@ void UserProfileStore::logout() noexcept {
     try {
       yuri_music_db->execute("UPDATE user SET cookie = '' WHERE qq = ?", { user_.qq });
     } catch (const std::exception &e) {
-      status_text = "退出登录失败，请重试";
+      ui::dispatcher.post([this] {
+        status_text = "退出登录失败，请重试";
+      });
       yuri::warn("清除 QQ 音乐 Cookie 失败: {}", e.what());
       return;
     }
@@ -176,7 +201,17 @@ void UserProfileStore::logout() noexcept {
 }
 
 void UserProfileStore::login_success(const User &user) {
+  // 调用方持有 reload_mutex_，这里只记下账号；界面状态回到 UI 线程再发布
   user_ = user;
+  ui::dispatcher.post([this, user] {
+    publish_login(user);
+  });
+  if (!user.avatar_url.empty()) {
+    load_avatar(user.avatar_url);
+  }
+}
+
+void UserProfileStore::publish_login(const User &user) {
   nick_name = user.nick_name;
   if (avatar_url.get() != user.avatar_url) {
     avatar_image.set({});
@@ -186,23 +221,41 @@ void UserProfileStore::login_success(const User &user) {
   status_text = "已登录";
   logged_in = true;
   user_changed.emit(user);
-
-  if (!user.avatar_url.empty() && !avatar_image.get()) {
-    if (const auto data = curl::get(user.avatar_url)) {
-      avatar_image = skia::decodeImage(*data);
-    }
-  }
 }
 
 void UserProfileStore::clear_session(const LoginStatus new_status, const std::string_view message) {
   qqmusic_session->set_cookie("");
   user_ = {};
+  // 界面状态回到 UI 线程再发布
+  ui::dispatcher.post([this, new_status, message = std::string(message)] {
+    publish_logout(new_status, message);
+  });
+}
+
+void UserProfileStore::publish_logout(
+  const LoginStatus new_status,
+  const std::string_view message
+) {
   nick_name = "未登录";
   avatar_url.set({});
   avatar_image.set({});
   status = new_status;
   status_text = std::string(message);
   logged_in = false;
+}
+
+void UserProfileStore::load_avatar(const std::string url) {
+  thread_manager->addTask([this, url] {
+    const auto data = curl::get(url);
+    if (!data) return;
+    auto image = graphics::Image::from_encoded(*data);
+    // 账号已经换成了别的头像时，迟到的头像直接丢弃
+    ui::dispatcher.post([this, url, image = std::move(image)]() mutable {
+      if (avatar_url.get() == url) {
+        avatar_image = std::move(image);
+      }
+    });
+  });
 }
 
 /**

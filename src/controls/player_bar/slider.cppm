@@ -3,18 +3,22 @@ export module components:player_bar_slider;
 import std;
 import yuri.core;
 import yuri.ui;
-import yuri.skia;
+import yuri.graphics;
 import :player_bar_style;
 
-using namespace skia;
+using namespace yuri;
+
+using namespace graphics;
 using ui::Widget;
+using ui::MouseButton;
+using ui::MouseWidget;
 using namespace ui::components;
 using ui::render::PaintDesc;
 
 export namespace controls::player_bar {
 
 /** 播放进度与音量共用的滑条控件。 */
-class PlayerSlider : public Widget {
+class PlayerSlider : public MouseWidget {
 public:
   /** 滑条方向及更新方式。 */
   enum class Mode {
@@ -32,7 +36,7 @@ public:
   PlayerSlider(Mode mode, Widget *parent);
 
   /**
-   * 同步滑条的当前值。
+   * 同步滑条的当前值，值变化时请求重绘。
    * @param value 归一化值
    */
   void set_value(float value) noexcept;
@@ -52,29 +56,34 @@ public:
    * 在本地区域绘制轨道、填充和音量滑块。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 protected:
   /**
-   * 拖动时更新音量。
+   * 按住左键拖动时更新音量。
    * @param x 本地横坐标
    * @param y 本地纵坐标
+   * @return 恒为假，移动继续向外层传播
    */
-  void on_mouse_move(float x, float y) override;
+  bool on_mouse_move(float x, float y) override;
 
   /**
-   * 在音量滑条上按下时立即更新。
+   * 记录左键按下；音量滑条同时立即更新，进度滑条等松开再提交。
+   * @param button 按下的按键
    * @param x 本地横坐标
    * @param y 本地纵坐标
+   * @return 左键按下时为真，外层控件不再收到这次按下
    */
-  void on_mouse_left_pressed(float x, float y) override;
+  bool on_mouse_press(MouseButton button, float x, float y) override;
 
   /**
    * 松开时提交进度或音量。
+   * @param button 松开的按键
    * @param x 本地横坐标
    * @param y 本地纵坐标
+   * @return 左键的松开为真，外层控件不再收到这次松开
    */
-  void on_mouse_left_released(float x, float y) override;
+  bool on_mouse_release(MouseButton button, float x, float y) override;
 
 private:
   /** 获取轨道首尾两端共用的留白。 */
@@ -97,11 +106,15 @@ private:
   float value_ = 0.0f; // 当前值
 };
 
-PlayerSlider::PlayerSlider(const Mode mode, Widget *parent) : Widget(parent), mode_(mode) {
+PlayerSlider::PlayerSlider(const Mode mode, Widget *parent) : MouseWidget(parent), mode_(mode) {
 }
 
 void PlayerSlider::set_value(const float value) noexcept {
-  value_ = std::clamp(value, 0.0f, 1.0f);
+  const auto next = std::clamp(value, 0.0f, 1.0f);
+  if (next == value_) return;
+  value_ = next;
+  // 窗口只按需重绘，进度被外部更新后要请求一帧
+  request_repaint();
 }
 
 void PlayerSlider::adjust(const float step) {
@@ -112,7 +125,7 @@ float PlayerSlider::track_inset() const noexcept {
   return mode_ == Mode::Volume ? 8.0f : std::min(4.0f, width() * 0.25f);
 }
 
-void PlayerSlider::paint(SkCanvas *canvas) {
+void PlayerSlider::paint(Canvas *canvas) {
   const bool vertical = mode_ == Mode::Volume;
   const float inset = track_inset();
   const float length = (vertical ? height() : width()) - 2.0f * inset;
@@ -128,29 +141,29 @@ void PlayerSlider::paint(SkCanvas *canvas) {
   }
 
   constexpr float kRadius = 2.0f;
-  const auto track_color = ColorFromARGB(vertical ? 50 : 78, 54, 65, 82);
+  const auto track_color = from_argb(vertical ? 50 : 78, 54, 65, 82);
   const float end = std::round(length * value_);
-  const auto track = SkRect::MakeXYWH(0.0f, -kRadius, length, 2.0f * kRadius);
-  canvas->drawRoundRect(track, kRadius, kRadius, PaintDesc { .color = track_color });
-  canvas->drawRoundRect(
-    SkRect::MakeXYWH(0.0f, -kRadius, end, 2.0f * kRadius),
+  const auto track = Rect::make_xywh(0.0f, -kRadius, length, 2.0f * kRadius);
+  canvas->draw_round_rect(track, kRadius, kRadius, PaintDesc { .color = track_color });
+  canvas->draw_round_rect(
+    Rect::make_xywh(0.0f, -kRadius, end, 2.0f * kRadius),
     kRadius,
     kRadius,
     PaintDesc { .color = kAccent }
   );
   if (vertical) {
-    canvas->drawCircle(end, 0.0f, 7.5f, PaintDesc { .color = skia_colors::white });
-    canvas->drawCircle(
+    canvas->draw_circle(end, 0.0f, 7.5f, PaintDesc { .color = colors::white });
+    canvas->draw_circle(
       end,
       0.0f,
       7.0f,
       PaintDesc {
-        .color = ColorFromARGB(42, 24, 31, 42),
-        .strokeWidth = 1.0f,
-        .style = SkPaint::kStroke_Style,
+        .color = from_argb(42, 24, 31, 42),
+        .stroke_width = 1.0f,
+        .style = PaintStyle::Stroke,
       }
     );
-    canvas->drawCircle(end, 0.0f, 4.5f, PaintDesc { .color = kAccent });
+    canvas->draw_circle(end, 0.0f, 4.5f, PaintDesc { .color = kAccent });
   }
   canvas->restore();
 }
@@ -167,16 +180,21 @@ void PlayerSlider::commit(const float value) {
   value_changed.emit(value_);
 }
 
-void PlayerSlider::on_mouse_move(const float x, const float y) {
-  if (mode_ == Mode::Volume && pressed_) update_from_point(x, y);
+bool PlayerSlider::on_mouse_move(const float x, const float y) {
+  if (mode_ == Mode::Volume && is_pressed(MouseButton::Left)) update_from_point(x, y);
+  return false;
 }
 
-void PlayerSlider::on_mouse_left_pressed(const float x, const float y) {
+bool PlayerSlider::on_mouse_press(const MouseButton button, const float x, const float y) {
+  if (button != MouseButton::Left) return false;
   if (mode_ == Mode::Volume) update_from_point(x, y);
+  return true;
 }
 
-void PlayerSlider::on_mouse_left_released(const float x, const float y) {
+bool PlayerSlider::on_mouse_release(const MouseButton button, const float x, const float y) {
+  if (button != MouseButton::Left) return false;
   update_from_point(x, y);
+  return true;
 }
 
 } // namespace controls::player_bar

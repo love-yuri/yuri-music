@@ -6,32 +6,34 @@ export module components:song_item;
 import std;
 import yuri.ui;
 import yuri.core;
-import yuri.skia;
-import yuri.glfw.api;
+import yuri.graphics;
 import qq_music_api;
-import yuri.vulkan.context;
 import models;
+
+using namespace yuri;
 
 using namespace ui::render;
 using namespace ui::layout;
 using ui::Widget;
+using ui::MouseButton;
+using ui::MouseWidget;
 using namespace ui::components;
 using namespace ui::animation;
 using namespace ui::algorithm;
-using namespace skia;
+using namespace graphics;
 
 // 颜色常量
-constexpr SkColor kMutedColor = ColorFromARGB(132, 54, 65, 82);          // 次要文字（序号、时长）
-constexpr SkColor kArtistColor = ColorFromARGB(154, 65, 78, 96);         // 歌手名
-constexpr SkColor kCoverColor = ColorFromARGB(255, 224, 231, 238);       // 封面占位色
-constexpr SkColor kHoverBgColor = ColorFromARGB(96, 255, 255, 255);      // 悬浮背景
-constexpr SkColor kPressBgColor = ColorFromARGB(154, 248, 250, 252);     // 按下背景
-constexpr SkColor kPlayingBgColor = ColorFromARGB(70, 255, 236, 242);    // 播放中背景
-constexpr SkColor kPlayingAccentColor = ColorFromARGB(255, 218, 52, 92); // 播放中强调色
-constexpr SkColor kActionBtnColor = ColorFromARGB(132, 42, 52, 68);      // 操作按钮（心形、更多）
-constexpr SkColor kLikedColor = ColorFromARGB(255, 226, 47, 88);         // 已喜欢（心形填充）
-constexpr SkColor kSelectedBgColor = ColorFromARGB(118, 255, 255, 255);  // 选中背景
-constexpr SkColor kSongTitleColor = ColorFromARGB(255, 24, 31, 42);      // 歌曲标题
+constexpr Color kMutedColor = from_argb(132, 54, 65, 82);          // 次要文字（序号、时长）
+constexpr Color kArtistColor = from_argb(154, 65, 78, 96);         // 歌手名
+constexpr Color kCoverColor = from_argb(255, 224, 231, 238);       // 封面占位色
+constexpr Color kHoverBgColor = from_argb(96, 255, 255, 255);      // 悬浮背景
+constexpr Color kPressBgColor = from_argb(154, 248, 250, 252);     // 按下背景
+constexpr Color kPlayingBgColor = from_argb(70, 255, 236, 242);    // 播放中背景
+constexpr Color kPlayingAccentColor = from_argb(255, 218, 52, 92); // 播放中强调色
+constexpr Color kActionBtnColor = from_argb(132, 42, 52, 68);      // 操作按钮（心形、更多）
+constexpr Color kLikedColor = from_argb(255, 226, 47, 88);         // 已喜欢（心形填充）
+constexpr Color kSelectedBgColor = from_argb(118, 255, 255, 255);  // 选中背景
+constexpr Color kSongTitleColor = from_argb(255, 24, 31, 42);      // 歌曲标题
 
 // --- 布局常量 ---
 static constexpr int kCoverGetSize = 300;         // 封面请求尺寸
@@ -49,6 +51,15 @@ static constexpr float kActionRightInset = 32.0f; // 操作区距离滚动条的
 static constexpr float kHoverRightInset = 18.0f;  // 行 hover 背景右侧留白，避免贴到滚动条
 static constexpr std::uint64_t kDoubleClickThresholdUs = 400'000; // 400ms 双击阈值
 
+/**
+ * 创建心形路径。
+ * @param cx 中心横坐标
+ * @param cy 中心纵坐标
+ * @param size 心形的宽高
+ * @return 心形路径
+ */
+Path make_heart_path(float cx, float cy, float size);
+
 export namespace components {
 
 /**
@@ -59,7 +70,7 @@ export namespace components {
  *
  *   base(playing/transparent) → select 层 → hover 层 → press 层
  */
-class SongItem : public Widget {
+class SongItem : public MouseWidget {
 public:
   /** 创建歌曲行组件 */
   SongItem(int index, const SongInfo &info, bool is_playing = false, Widget *parent = nullptr);
@@ -72,7 +83,7 @@ public:
   /**
    * 绘制自身
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
   /** 设置是否选中 */
   void setSelected(bool value);
@@ -98,26 +109,30 @@ protected:
   void on_mouse_leave(float x, float y) override;
 
   /** 鼠标移动 */
-  void on_mouse_move(float x, float y) override;
+  bool on_mouse_move(float x, float y) override;
 
   /** 鼠标按下 */
-  void on_mouse_left_pressed(float x, float y) override;
+  bool on_mouse_press(MouseButton button, float x, float y) override;
 
   /** 鼠标松开 */
-  void on_mouse_left_released(float x, float y) override;
-
-  /** 鼠标右键按下 */
-  void on_mouse_right_pressed(float x, float y) override;
+  bool on_mouse_release(MouseButton button, float x, float y) override;
 
 private:
   /** 根据各动画通道合成最终背景色 */
-  [[nodiscard]] SkColor computeBackgroundColor() const noexcept;
+  [[nodiscard]] Color computeBackgroundColor() const noexcept;
 
   /** 判断鼠标是否悬浮在心形按钮上 */
   [[nodiscard]] bool isOverHeart(float x, float y) const;
 
   /** 判断鼠标是否悬浮在更多按钮上 */
   [[nodiscard]] bool isOverMore(float x, float y) const;
+
+  /**
+   * 按指针位置切换指针形状：心形和更多按钮上是手形，其余位置沿用外层。
+   * @param x 鼠标本地横坐标
+   * @param y 鼠标本地纵坐标
+   */
+  void update_cursor_at(float x, float y);
 
   /**
    * 设置喜欢按钮弹性动画进度。
@@ -129,22 +144,23 @@ private:
   void loadCoverImage();
 
   /** 绘制专辑封面 */
-  bool drawCoverImage(SkCanvas *canvas) const;
+  bool drawCoverImage(Canvas *canvas) const;
 
   // --- 渲染节点 ---
-  RenderText index_text;                            // 序号
-  RenderBackground cover_bg {};                     // 封面背景
-  RenderSvg cover_svg { "resources/svg/play.svg" }; // 封面 SVG
-  float cover_radius = kCoverRadius;                // 封面圆角
-  RenderText title_text;                            // 标题
-  RenderText artist_text;                           // 歌手
-  RenderText album_text;                            // 专辑名
-  RenderText duration_text;                         // 时长
-  RenderBackground hover_bg {};                     // 行背景（覆盖整行）
-  float hover_radius = 12.0f;                       // 行背景圆角
-  SongInfo info_;                                   // 歌曲信息
-  SkColor cover_color = kCoverColor;                // 封面主色
-  sk_sp<SkImage> cover_image;                       // 专辑封面图片
+  RenderText index_text;                                      // 序号
+  RenderBackground cover_bg {};                               // 封面背景
+  RenderSvg cover_svg { "resources/svg/play.svg" };           // 封面 SVG
+  float cover_radius = kCoverRadius;                          // 封面圆角
+  RenderText title_text;                                      // 标题
+  RenderText artist_text;                                     // 歌手
+  RenderText album_text;                                      // 专辑名
+  RenderText duration_text;                                   // 时长
+  RenderBackground hover_bg {};                               // 行背景（覆盖整行）
+  float hover_radius = 12.0f;                                 // 行背景圆角
+  SongInfo info_;                                             // 歌曲信息
+  Color cover_color = kCoverColor;                            // 封面主色
+  ImagePtr cover_image;                                       // 专辑封面图片，只在 UI 线程读写
+  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的控件存活标记
 
   // --- 交互状态 ---
   bool is_playing = false; // 是否播放中
@@ -163,13 +179,12 @@ private:
 };
 
 SongItem::SongItem(const int index, const SongInfo &info, const bool is_playing, Widget *parent) :
-  Widget(parent), index_text(std::to_string(index + 1)), title_text(info.title),
+  MouseWidget(parent), index_text(std::to_string(index + 1)), title_text(info.title),
   artist_text(info.artist), album_text(info.album_name), duration_text(info.duration_text()),
   info_(std::move(info)), is_playing(is_playing) {
-  constexpr SkColor palette[] = {
-    ColorFromARGB(255, 255, 99, 132),  ColorFromARGB(255, 42, 140, 233),
-    ColorFromARGB(255, 16, 178, 180),  ColorFromARGB(255, 245, 155, 54),
-    ColorFromARGB(255, 128, 111, 232),
+  constexpr Color palette[] = {
+    from_argb(255, 255, 99, 132), from_argb(255, 42, 140, 233),  from_argb(255, 16, 178, 180),
+    from_argb(255, 245, 155, 54), from_argb(255, 128, 111, 232),
   };
   cover_color = palette[static_cast<std::size_t>(index) % std::size(palette)];
 
@@ -220,39 +235,43 @@ void SongItem::loadCoverImage() {
     return;
   }
 
+  // 下载和解码在后台线程完成；控件只在 UI 线程访问，行已销毁时迟到的封面直接丢弃
   const auto album_mid = info_.album_mid;
-  thread_manager->addTask([this, album_mid] {
+  thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_), album_mid] {
     const auto image_url = qqmusic_api::album::get_album_cover(kCoverGetSize, album_mid);
-    const auto image_data = curl::get(image_url).value();
-    cover_image = decodeImage(image_data);
+    const auto image_data = curl::get(image_url);
+    if (!image_data || lifetime.expired()) return;
+    auto image = graphics::Image::from_encoded(*image_data);
+    ui::dispatcher.post([this, lifetime, image = std::move(image)]() mutable {
+      if (lifetime.expired()) {
+        return;
+      }
+      cover_image = std::move(image);
+      request_repaint();
+    });
   });
 }
 
-bool SongItem::drawCoverImage(SkCanvas *canvas) const {
+bool SongItem::drawCoverImage(Canvas *canvas) const {
   if (!cover_image) {
     return false;
   }
 
   constexpr float cover_x = kPadH + kIndexWidth + kGap;
   constexpr float cover_y = (kRowHeight - kCoverSize) * 0.5f;
-  constexpr auto cover_rect = SkRect::MakeXYWH(cover_x, cover_y, kCoverSize, kCoverSize);
+  constexpr auto cover_rect = Rect::make_xywh(cover_x, cover_y, kCoverSize, kCoverSize);
   constexpr float radius = kCoverRadius;
 
   canvas->save();
-  canvas->clipRRect(SkRRect::MakeRectXY(cover_rect, radius, radius), true);
-  canvas->drawImageRect(
-    cover_image,
-    cover_rect,
-    SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear),
-    nullptr
-  );
+  canvas->clip_rrect(RRect::make_rect_xy(cover_rect, radius, radius));
+  canvas->draw_image_rect(cover_image, cover_rect);
   canvas->restore();
   return true;
 }
 
-SkColor SongItem::computeBackgroundColor() const noexcept {
+Color SongItem::computeBackgroundColor() const noexcept {
   // 底层：播放中背景，否则透明
-  SkColor bg = is_playing ? kPlayingBgColor : skia_colors::transparent;
+  Color bg = is_playing ? kPlayingBgColor : colors::transparent;
   // 选中层
   if (select_t > 0.0f) {
     bg = lerp(bg, kSelectedBgColor, select_t);
@@ -268,15 +287,16 @@ SkColor SongItem::computeBackgroundColor() const noexcept {
   return bg;
 }
 
-void SongItem::on_mouse_enter(float x, float y) {
+void SongItem::on_mouse_enter(const float x, const float y) {
+  // 指针直接落在行上时可能没有移动事件，按进入的位置同步一次指针形状
+  update_cursor_at(x, y);
   // 悬浮背景渐入
   start_animation(hover_t, 1.0f, 200.0f, &hover_t, CubicBezier::EaseOut());
   // 操作按钮淡入
   start_animation(action_t, 1.0f, 200.0f, &action_t, CubicBezier::EaseOut());
 }
 
-void SongItem::on_mouse_leave(float x, float y) {
-  window()->set_cursor(glfw::CursorType::Arrow);
+void SongItem::on_mouse_leave(float, float) {
   // 悬浮背景渐出（比渐入稍慢，体感更柔和）
   start_animation(hover_t, 0.0f, 280.0f, &hover_t, CubicBezier::EaseOut());
   // 按下效果归零
@@ -287,29 +307,37 @@ void SongItem::on_mouse_leave(float x, float y) {
   start_animation(action_t, 0.0f, 200.0f, &action_t, CubicBezier::EaseOut());
 }
 
-void SongItem::on_mouse_left_pressed(const float x, const float y) {
+bool SongItem::on_mouse_press(const MouseButton button, const float x, const float y) {
+  if (button == MouseButton::Right) {
+    contextMenuRequested.emit(this);
+    return true;
+  }
+  if (button != MouseButton::Left) {
+    return false;
+  }
+
   pressed_heart = isOverHeart(x, y);
   pressed_more = isOverMore(x, y);
   // 按下效果快速响应
   start_animation(press_t, 1.0f, 80.0f, &press_t, CubicBezier::EaseOut());
+  return true;
 }
 
-void SongItem::on_mouse_right_pressed(float x, float y) {
-  contextMenuRequested.emit(this);
-}
-
-void SongItem::on_mouse_left_released(const float x, const float y) {
+bool SongItem::on_mouse_release(const MouseButton button, const float x, const float y) {
+  if (button != MouseButton::Left) {
+    return false;
+  }
   // 按下效果释放
   start_animation(press_t, 0.0f, 160.0f, &press_t, CubicBezier::EaseOut());
 
   const bool over_heart = isOverHeart(x, y);
   const bool over_more = isOverMore(x, y);
   if (
-    !hovered_ || !visible() || !local_bounds().contains(x, y) || over_heart != pressed_heart
+    !is_hovered() || !visible() || !local_bounds().contains(x, y) || over_heart != pressed_heart
     || over_more != pressed_more
   ) {
     last_click_time = 0;
-    return;
+    return true;
   }
 
   if (over_heart) {
@@ -317,11 +345,11 @@ void SongItem::on_mouse_left_released(const float x, const float y) {
     info_.liked = !info_.liked;
     like_t = 1.0f;
     start_animation<&SongItem::setLikeT>(like_t, 0.0f, 260.0f, CubicBezier::EaseOut());
-    return;
+    return true;
   }
   if (over_more) {
     last_click_time = 0;
-    return;
+    return true;
   }
 
   const auto now = profiling::frame_clock.now;
@@ -333,15 +361,18 @@ void SongItem::on_mouse_left_released(const float x, const float y) {
       doubleClicked.emit(this);
     }
   }
+  return true;
 }
 
-void SongItem::on_mouse_move(const float x, const float y) {
-  if (!hovered_) return;
-  if (isOverHeart(x, y) || isOverMore(x, y)) {
-    window()->set_cursor(glfw::CursorType::Hand);
-  } else {
-    window()->set_cursor(glfw::CursorType::Arrow);
-  }
+bool SongItem::on_mouse_move(const float x, const float y) {
+  update_cursor_at(x, y);
+  return false;
+}
+
+void SongItem::update_cursor_at(const float x, const float y) {
+  set_cursor(
+    isOverHeart(x, y) || isOverMore(x, y) ? std::optional(ui::CursorShape::Hand) : std::nullopt
+  );
 }
 
 void SongItem::setSelected(const bool value) {
@@ -375,16 +406,16 @@ void SongItem::layout_children() {
 
   // 行背景
   hover_bg.update(
-    SkRect::MakeXYWH(0.0f, 0.0f, std::max(0.0f, rect.width() - kHoverRightInset), rect.height())
+    Rect::make_xywh(0.0f, 0.0f, std::max(0.0f, rect.width() - kHoverRightInset), rect.height())
   );
 
   // 序号区
-  index_text.update(SkRect::MakeXYWH(kPadH, 0, kIndexWidth, rect.height()));
+  index_text.update(Rect::make_xywh(kPadH, 0, kIndexWidth, rect.height()));
 
   // 封面：序号右边间隔 kGap，垂直居中
   constexpr float cover_x = kPadH + kIndexWidth + kGap;
   constexpr float cover_y = (kRowHeight - kCoverSize) * 0.5f;
-  constexpr auto cover_rect = SkRect::MakeXYWH(cover_x, cover_y, kCoverSize, kCoverSize);
+  constexpr auto cover_rect = Rect::make_xywh(cover_x, cover_y, kCoverSize, kCoverSize);
   cover_bg.update(cover_rect);
   cover_svg.update(cover_rect);
 
@@ -408,27 +439,23 @@ void SongItem::layout_children() {
   constexpr float kTextGap = 5.0f;
   constexpr float kTextBlockHeight = kTitleHeight + kTextGap + kArtistHeight;
   constexpr float kTitleY = (kRowHeight - kTextBlockHeight) * 0.5f;
-  title_text.update(SkRect::MakeXYWH(text_x, kTitleY, song_info_w, kTitleHeight));
-  album_text.update(SkRect::MakeXYWH(album_x, 0.0f, album_w, rect.height()));
+  title_text.update(Rect::make_xywh(text_x, kTitleY, song_info_w, kTitleHeight));
+  album_text.update(Rect::make_xywh(album_x, 0.0f, album_w, rect.height()));
 
   // 歌手：标题下方
   constexpr float kArtistY = kTitleY + kTitleHeight + kTextGap;
-  artist_text.update(SkRect::MakeXYWH(text_x, kArtistY, song_info_w, kArtistHeight));
-  duration_text.update(SkRect::MakeXYWH(duration_x, 0, duration_w, rect.height()));
+  artist_text.update(Rect::make_xywh(text_x, kArtistY, song_info_w, kArtistHeight));
+  duration_text.update(Rect::make_xywh(duration_x, 0, duration_w, rect.height()));
 }
 
-void SongItem::paint(SkCanvas *canvas) {
+void SongItem::paint(Canvas *canvas) {
   canvas->save();
   const float press_scale = 1.0f - press_t * 0.01f;
 
-  auto save_pressed_scale = [&] {
-    canvas->save();
-    canvas->translate(width() * 0.5f, kRowHeight * 0.5f);
-    canvas->scale(press_scale, press_scale);
-    canvas->translate(-width() * 0.5f, -kRowHeight * 0.5f);
-  };
-
-  save_pressed_scale();
+  canvas->save();
+  canvas->translate(width() * 0.5f, kRowHeight * 0.5f);
+  canvas->scale(press_scale, press_scale);
+  canvas->translate(-width() * 0.5f, -kRowHeight * 0.5f);
 
   // 合成背景色并渲染
   hover_bg.set_color(computeBackgroundColor());
@@ -436,30 +463,28 @@ void SongItem::paint(SkCanvas *canvas) {
 
   if (hover_t > 0.01f || select_t > 0.01f) {
     constexpr float sigma = 6.0f;
-    auto glow_rect = local_bounds().makeInset(8.0f, 8.0f).makeOffset(0, 3.0f);
-    auto layer_bounds = glow_rect.makeOutset(sigma * 3.0f, sigma * 3.0f);
-    SkPaint glow_layer;
-    glow_layer.setImageFilter(SkImageFilters::Blur(sigma, sigma, nullptr));
-    SkPaint glow;
-    glow.setAntiAlias(true);
-    glow.setColor(
-      ColorFromARGB(static_cast<U8CPU>(10.0f * std::max(hover_t, select_t)), 18, 28, 44)
+    const auto glow_rect = local_bounds().make_inset(8.0f, 8.0f).make_offset(0, 3.0f);
+    const auto layer_bounds = glow_rect.make_outset(sigma * 3.0f, sigma * 3.0f);
+    Paint glow_layer;
+    glow_layer.set_blur_sigma(sigma);
+    Paint glow;
+    glow.set_color(
+      from_argb(static_cast<Channel>(10.0f * std::max(hover_t, select_t)), 18, 28, 44)
     );
-    canvas->saveLayer(&layer_bounds, &glow_layer);
-    canvas->drawRoundRect(glow_rect, hover_radius, hover_radius, glow);
+    canvas->save_layer(&layer_bounds, &glow_layer);
+    canvas->draw_round_rect(glow_rect, hover_radius, hover_radius, glow);
     canvas->restore();
   }
 
   cover_bg.draw(canvas);
 
   if (!drawCoverImage(canvas)) {
-    SkPaint coverShine;
-    coverShine.setAntiAlias(true);
-    coverShine.setColor(ColorFromARGB(52, 255, 255, 255));
+    Paint coverShine;
+    coverShine.set_color(from_argb(52, 255, 255, 255));
     constexpr float cover_x = kPadH + kIndexWidth + kGap;
     constexpr float cover_y = (kRowHeight - kCoverSize) * 0.5f;
-    canvas->drawRoundRect(
-      SkRect::MakeXYWH(cover_x + 2.0f, cover_y + 2.0f, kCoverSize - 4.0f, kCoverSize * 0.42f),
+    canvas->draw_round_rect(
+      Rect::make_xywh(cover_x + 2.0f, cover_y + 2.0f, kCoverSize - 4.0f, kCoverSize * 0.42f),
       kCoverRadius - 2.0f,
       kCoverRadius - 2.0f,
       coverShine
@@ -481,32 +506,47 @@ void SongItem::paint(SkCanvas *canvas) {
 
     // 喜欢按钮（心形）：liked 时始终可见，否则跟随 action_t
     const float heart_cx = content_w - kActionRightInset - 52.0f;
-    SkPaint heart_paint;
-    heart_paint.setAntiAlias(true);
-    heart_paint.setStyle(SkPaint::kFill_Style);
-    heart_paint.setColor(info_.liked ? kLikedColor : kActionBtnColor);
-    heart_paint.setAlphaf(info_.liked ? 1.0f : action_t);
+    Paint heart_paint;
+    heart_paint.set_style(PaintStyle::Fill);
+    heart_paint.set_color(info_.liked ? kLikedColor : kActionBtnColor);
+    heart_paint.set_alpha_f(info_.liked ? 1.0f : action_t);
     canvas->save();
     const float heart_scale = 1.0f + like_t * 0.16f;
     canvas->translate(heart_cx, btn_cy);
     canvas->scale(heart_scale, heart_scale);
     canvas->translate(-heart_cx, -btn_cy);
-    canvas->drawPath(path::makeHeartPath(heart_cx, btn_cy, 12.0f), heart_paint);
+    canvas->draw_path(make_heart_path(heart_cx, btn_cy, 12.0f), heart_paint);
     canvas->restore();
 
     // 更多按钮（省略号）：仅 hover 时可见
     if (action_t > 0.01f) {
       const float dots_cx = content_w - kActionRightInset - 22.0f;
-      SkPaint dots_paint;
-      dots_paint.setAntiAlias(true);
-      dots_paint.setColor(kActionBtnColor);
-      dots_paint.setAlphaf(action_t);
-      canvas->drawCircle(dots_cx - 7.0f, btn_cy, 2.0f, dots_paint);
-      canvas->drawCircle(dots_cx, btn_cy, 2.0f, dots_paint);
-      canvas->drawCircle(dots_cx + 7.0f, btn_cy, 2.0f, dots_paint);
+      Paint dots_paint;
+      dots_paint.set_color(kActionBtnColor);
+      dots_paint.set_alpha_f(action_t);
+      canvas->draw_circle(dots_cx - 7.0f, btn_cy, 2.0f, dots_paint);
+      canvas->draw_circle(dots_cx, btn_cy, 2.0f, dots_paint);
+      canvas->draw_circle(dots_cx + 7.0f, btn_cy, 2.0f, dots_paint);
     }
   }
   canvas->restore();
 }
 
 } // namespace components
+
+Path make_heart_path(const float cx, const float cy, const float size) {
+  const float w = size;
+  const float h = size;
+  const float left = cx - w * 0.5f;
+  const float top = cy - h * 0.5f;
+  PathBuilder builder;
+  builder.move_to(cx, top + h);
+  builder.cubic_to(cx - w * 0.22f, top + h * 0.79f, left, top + h * 0.61f, left, top + h * 0.39f);
+  builder.cubic_to(left, top + h * 0.18f, left + w * 0.14f, top, left + w * 0.32f, top);
+  builder.cubic_to(left + w * 0.41f, top, cx, top + h * 0.06f, cx, top + h * 0.14f);
+  builder.cubic_to(cx, top + h * 0.06f, left + w * 0.59f, top, left + w * 0.68f, top);
+  builder.cubic_to(left + w * 0.86f, top, left + w, top + h * 0.18f, left + w, top + h * 0.39f);
+  builder.cubic_to(left + w, top + h * 0.61f, cx + w * 0.22f, top + h * 0.79f, cx, top + h);
+  builder.close();
+  return builder.detach();
+}

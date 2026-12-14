@@ -9,13 +9,15 @@ import components;
 import yuri.core;
 import models;
 import qq_music_api;
-import yuri.skia;
+import yuri.graphics;
 import store;
 import yuri.ui;
 import player;
 
+using namespace yuri;
+
 using namespace components;
-using namespace skia;
+using namespace graphics;
 using namespace ui::layout;
 using namespace ui::render;
 using ui::Widget;
@@ -38,7 +40,7 @@ public:
    * 绘制我喜欢背景。
    * @param canvas Skia 绘制画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   /**
@@ -107,13 +109,13 @@ FavoritesPage::FavoritesPage(Widget *parent) :
 
   const auto title = new Label("我喜欢", content);
   title->set_font_size(30);
-  title->set_color(ColorFromARGB(255, 20, 26, 36));
+  title->set_color(from_argb(255, 20, 26, 36));
   title->set_context_alignment(Alignment::CenterLeft);
   title->set_fixed_height(42.0f);
 
   const auto subtitle = new Label("双击歌曲开始播放，列表会在滚动到底部时继续加载", content);
   subtitle->set_font_size(12.5f);
-  subtitle->set_color(ColorFromARGB(170, 56, 68, 86));
+  subtitle->set_color(from_argb(170, 56, 68, 86));
   subtitle->set_context_alignment(Alignment::CenterLeft);
   subtitle->set_fixed_height(24.0f);
 
@@ -132,16 +134,16 @@ FavoritesPage::FavoritesPage(Widget *parent) :
   });
 }
 
-void FavoritesPage::paint(SkCanvas *canvas) {
-  SkPaint fill;
-  fill.setAntiAlias(true);
-  fill.setColor(ColorFromARGB(110, 255, 255, 255));
-  canvas->drawRect(local_bounds(), fill);
+void FavoritesPage::paint(Canvas *canvas) {
+  Paint fill;
+  fill.set_anti_alias(true);
+  fill.set_color(from_argb(110, 255, 255, 255));
+  canvas->draw_rect(local_bounds(), fill);
 
-  SkPaint top_light;
-  top_light.setAntiAlias(true);
-  top_light.setColor(ColorFromARGB(34, 255, 255, 255));
-  canvas->drawRect(SkRect::MakeXYWH(0.0f, 0.0f, width_, 92.0f), top_light);
+  Paint top_light;
+  top_light.set_anti_alias(true);
+  top_light.set_color(from_argb(34, 255, 255, 255));
+  canvas->draw_rect(Rect::make_xywh(0.0f, 0.0f, width_, 92.0f), top_light);
 }
 
 void FavoritesPage::on_scroll_changed(const float scroll_offset) {

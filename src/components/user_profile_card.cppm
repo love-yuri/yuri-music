@@ -4,6 +4,8 @@ import yuri.ui;
 import yuri.ui.dsl;
 import store;
 
+using namespace yuri;
+
 using namespace ui::layout;
 using ui::Widget;
 using namespace ui::components;

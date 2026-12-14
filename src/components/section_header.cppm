@@ -5,16 +5,18 @@ export module components:section_header;
 
 import std;
 import yuri.ui;
-import yuri.skia;
+import yuri.graphics;
+
+using namespace yuri;
 
 using namespace ui::render;
 using namespace ui::layout;
 using ui::Widget;
 using namespace ui::components;
-using namespace skia;
+using namespace graphics;
 
-constexpr SkColor kTextColor = ColorFromARGB(255, 28, 36, 50);
-constexpr SkColor kAccentColor = ColorFromARGB(255, 210, 52, 92);
+constexpr Color kTextColor = from_argb(255, 28, 36, 50);
+constexpr Color kAccentColor = from_argb(255, 210, 52, 92);
 
 export namespace components {
 
@@ -26,7 +28,7 @@ public:
                          Widget *parent = nullptr);
 
   void layout_children() override;
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   RenderText title_text_;
@@ -51,7 +53,7 @@ void SectionHeader::layout_children() {
   link_text_.update(local_bounds());
 }
 
-void SectionHeader::paint(SkCanvas *canvas) {
+void SectionHeader::paint(Canvas *canvas) {
   title_text_.draw(canvas);
   link_text_.draw(canvas);
 }

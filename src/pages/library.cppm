@@ -2,6 +2,8 @@ export module pages:library;
 
 import yuri.ui;
 
+using namespace yuri;
+
 using namespace ui::layout;
 using ui::Widget;
 using namespace ui::components;

@@ -2,11 +2,13 @@ export module components:player_bar_transport_button;
 
 import std;
 import yuri.core;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui;
 import :player_bar_style;
 
-using namespace skia;
+using namespace yuri;
+
+using namespace graphics;
 using ui::Widget;
 using namespace ui::components;
 using ui::render::PaintDesc;
@@ -36,7 +38,7 @@ using controls::player_bar::TransportIcon;
  * @param shuffle 是否为随机播放
  * @param color 图标颜色
  */
-void draw_mode(SkCanvas *canvas, bool shuffle, SkColor color);
+void draw_mode(Canvas *canvas, bool shuffle, Color color);
 
 /**
  * 绘制上一首或下一首图标。
@@ -44,14 +46,14 @@ void draw_mode(SkCanvas *canvas, bool shuffle, SkColor color);
  * @param previous 是否绘制上一首
  * @param paint 图标画笔
  */
-void draw_skip(SkCanvas *canvas, bool previous, const SkPaint &paint);
+void draw_skip(Canvas *canvas, bool previous, const Paint &paint);
 
 /**
- * 绘制播放、暂停或加载中的图标。
+ * 绘制播放、暂停或加载中的图标。加载图标随帧时钟旋转，显示期间要持续请求重绘。
  * @param canvas 原点为图标中心的画布
  * @param icon 要绘制的图标
  */
-void draw_playback(SkCanvas *canvas, TransportIcon icon);
+void draw_playback(Canvas *canvas, TransportIcon icon);
 
 export namespace controls::player_bar {
 
@@ -77,7 +79,7 @@ public:
    * 绘制按钮自身的图标和交互样式。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   static constexpr float kPrimarySize = 48.0f; // 播放按钮边长
@@ -98,12 +100,16 @@ TransportButton::TransportButton(const TransportIcon icon, const bool primary, W
 }
 
 void TransportButton::set_icon(const TransportIcon icon, const bool active) {
-  icon_ = icon;
-  active_ = active;
+  if (icon_ != icon || active_ != active) {
+    icon_ = icon;
+    active_ = active;
+    // 图标不是控件内容，切换后要请求重绘
+    request_repaint();
+  }
   set_enabled(icon != TransportIcon::Loading);
 }
 
-void TransportButton::paint(SkCanvas *canvas) {
+void TransportButton::paint(Canvas *canvas) {
   const float nominal_width = primary_ ? kPrimarySize : kSideSize;
   const auto button_state = state();
   const bool highlighted =
@@ -117,14 +123,12 @@ void TransportButton::paint(SkCanvas *canvas) {
   canvas->scale(scale, scale);
   if (primary_) {
     const auto fill = highlighted ? kAccentHot : kAccent;
-    canvas->drawCircle(0.0f, 0.0f, 24.0f, PaintDesc { .color = fill });
-    canvas->drawCircle(-5.0f, -5.5f, 4.0f, PaintDesc { .color = ColorFromARGB(22, 255, 255, 255) });
+    canvas->draw_circle(0.0f, 0.0f, 24.0f, PaintDesc { .color = fill });
+    canvas->draw_circle(-5.0f, -5.5f, 4.0f, PaintDesc { .color = from_argb(22, 255, 255, 255) });
     draw_playback(canvas, icon_);
   } else {
     if (highlighted) {
-      canvas->drawCircle(
-        0.0f, 0.0f, 19.0f, PaintDesc { .color = ColorFromARGB(66, 255, 255, 255) }
-      );
+      canvas->draw_circle(0.0f, 0.0f, 19.0f, PaintDesc { .color = from_argb(66, 255, 255, 255) });
     }
     const auto color = active_ ? kAccent : (highlighted ? kTextPrimary : kTextSecondary);
     switch (icon_) {
@@ -134,7 +138,9 @@ void TransportButton::paint(SkCanvas *canvas) {
       case TransportIcon::Next:
         draw_skip(canvas, icon_ == TransportIcon::Previous, PaintDesc { .color = color });
         break;
-      default: draw_speaker(canvas, { 0.0f, 0.0f }, icon_ == TransportIcon::Muted, color); break;
+      default:
+        draw_speaker(canvas, Point::make(0.0f, 0.0f), icon_ == TransportIcon::Muted, color);
+        break;
     }
   }
   canvas->restore();
@@ -142,52 +148,52 @@ void TransportButton::paint(SkCanvas *canvas) {
 
 } // namespace controls::player_bar
 
-void draw_mode(SkCanvas *canvas, const bool shuffle, const SkColor color) {
-  SkPaint line = PaintDesc { .color = color, .strokeWidth = 1.8f, .style = SkPaint::kStroke_Style };
-  line.setStrokeCap(SkPaint::kRound_Cap);
-  line.setStrokeJoin(SkPaint::kRound_Join);
+void draw_mode(Canvas *canvas, const bool shuffle, const Color color) {
+  Paint line = PaintDesc { .color = color, .stroke_width = 1.8f, .style = PaintStyle::Stroke };
+  line.set_stroke_cap(StrokeCap::Round);
+  line.set_stroke_join(StrokeJoin::Round);
 
-  SkPathBuilder arrows;
+  PathBuilder arrows;
   if (shuffle) {
-    arrows.moveTo(-7.0f, -5.0f).lineTo(-3.0f, -5.0f).lineTo(3.0f, 5.0f).lineTo(7.0f, 5.0f);
-    arrows.moveTo(-7.0f, 5.0f).lineTo(-3.0f, 5.0f).lineTo(3.0f, -5.0f).lineTo(7.0f, -5.0f);
-    arrows.moveTo(4.0f, 2.0f).lineTo(7.0f, 5.0f).lineTo(4.0f, 8.0f);
-    arrows.moveTo(4.0f, -8.0f).lineTo(7.0f, -5.0f).lineTo(4.0f, -2.0f);
+    arrows.move_to(-7.0f, -5.0f).line_to(-3.0f, -5.0f).line_to(3.0f, 5.0f).line_to(7.0f, 5.0f);
+    arrows.move_to(-7.0f, 5.0f).line_to(-3.0f, 5.0f).line_to(3.0f, -5.0f).line_to(7.0f, -5.0f);
+    arrows.move_to(4.0f, 2.0f).line_to(7.0f, 5.0f).line_to(4.0f, 8.0f);
+    arrows.move_to(4.0f, -8.0f).line_to(7.0f, -5.0f).line_to(4.0f, -2.0f);
   } else {
-    arrows.moveTo(-7.0f, -4.0f).lineTo(7.0f, -4.0f);
-    arrows.moveTo(4.0f, -7.0f).lineTo(7.0f, -4.0f).lineTo(4.0f, -1.0f);
-    arrows.moveTo(7.0f, 4.0f).lineTo(-7.0f, 4.0f);
-    arrows.moveTo(-4.0f, 1.0f).lineTo(-7.0f, 4.0f).lineTo(-4.0f, 7.0f);
+    arrows.move_to(-7.0f, -4.0f).line_to(7.0f, -4.0f);
+    arrows.move_to(4.0f, -7.0f).line_to(7.0f, -4.0f).line_to(4.0f, -1.0f);
+    arrows.move_to(7.0f, 4.0f).line_to(-7.0f, 4.0f);
+    arrows.move_to(-4.0f, 1.0f).line_to(-7.0f, 4.0f).line_to(-4.0f, 7.0f);
   }
-  canvas->drawPath(arrows.detach(), line);
+  canvas->draw_path(arrows.detach(), line);
 }
 
-void draw_skip(SkCanvas *canvas, const bool previous, const SkPaint &paint) {
+void draw_skip(Canvas *canvas, const bool previous, const Paint &paint) {
   if (previous) canvas->scale(-1.0f, 1.0f);
-  SkPathBuilder triangle;
-  triangle.moveTo(-5.5f, -6.5f).lineTo(2.5f, 0.0f).lineTo(-5.5f, 6.5f).close();
-  canvas->drawPath(triangle.detach(), paint);
-  canvas->drawRect(SkRect::MakeXYWH(4.0f, -6.5f, 2.0f, 13.0f), paint);
+  PathBuilder triangle;
+  triangle.move_to(-5.5f, -6.5f).line_to(2.5f, 0.0f).line_to(-5.5f, 6.5f).close();
+  canvas->draw_path(triangle.detach(), paint);
+  canvas->draw_rect(Rect::make_xywh(4.0f, -6.5f, 2.0f, 13.0f), paint);
 }
 
-void draw_playback(SkCanvas *canvas, const TransportIcon icon) {
-  SkPaint paint = PaintDesc { .color = skia_colors::white };
+void draw_playback(Canvas *canvas, const TransportIcon icon) {
+  Paint paint = PaintDesc { .color = colors::white };
   if (icon == TransportIcon::Loading) {
     constexpr int kDots = 8;
     const float time = static_cast<float>(profiling::frame_clock.now % 1000000ULL) / 1000000.0f;
     for (int i = 0; i < kDots; ++i) {
       const float phase = static_cast<float>(i) / kDots;
       const float angle = (phase + time) * 2.0f * std::numbers::pi_v<float>;
-      paint.setAlphaf(0.3f + phase * 0.7f);
-      canvas->drawCircle(std::cos(angle) * 6.2f, std::sin(angle) * 6.2f, 1.55f, paint);
+      paint.set_alpha_f(0.3f + phase * 0.7f);
+      canvas->draw_circle(std::cos(angle) * 6.2f, std::sin(angle) * 6.2f, 1.55f, paint);
     }
   } else if (icon == TransportIcon::Pause) {
-    canvas->drawRoundRect(SkRect::MakeXYWH(-5.4f, -6.2f, 3.2f, 12.4f), 1.3f, 1.3f, paint);
-    canvas->drawRoundRect(SkRect::MakeXYWH(2.2f, -6.2f, 3.2f, 12.4f), 1.3f, 1.3f, paint);
+    canvas->draw_round_rect(Rect::make_xywh(-5.4f, -6.2f, 3.2f, 12.4f), 1.3f, 1.3f, paint);
+    canvas->draw_round_rect(Rect::make_xywh(2.2f, -6.2f, 3.2f, 12.4f), 1.3f, 1.3f, paint);
   } else {
     constexpr float kBaseX = -16.0f / 3.0f;
-    SkPathBuilder triangle;
-    triangle.moveTo(kBaseX + 16.0f, 0.0f).lineTo(kBaseX, -10.0f).lineTo(kBaseX, 10.0f).close();
-    canvas->drawPath(triangle.detach(), paint);
+    PathBuilder triangle;
+    triangle.move_to(kBaseX + 16.0f, 0.0f).line_to(kBaseX, -10.0f).line_to(kBaseX, 10.0f).close();
+    canvas->draw_path(triangle.detach(), paint);
   }
 }

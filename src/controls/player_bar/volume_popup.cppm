@@ -2,53 +2,56 @@ export module components:player_bar_volume_popup;
 
 import std;
 import player;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui;
 import :player_bar_slider;
 import :player_bar_style;
 
-using namespace skia;
+using namespace yuri;
+
+using namespace graphics;
 using namespace ui::layout;
 using namespace ui::components;
 
 using ui::Widget;
+using ui::MouseWidget;
 using ui::render::PaintDesc;
 using controls::player_bar::PlayerSlider;
 
 export namespace components {
 
-/** 窗口层上的竖向音量浮层。 */
-class VolumeSliderPopup : public Widget {
+/** 挂在窗口上的竖向音量浮层，盖在整棵控件树之上。 */
+class VolumeSliderPopup : public MouseWidget {
 public:
   static constexpr float kPreferredWidth = 52.0f;   // 浮层宽度
   static constexpr float kPreferredHeight = 142.0f; // 浮层高度
 
   /**
-   * 创建音量浮层及滑条。
-   * @param parent 窗口控件
+   * 创建音量浮层及滑条。浮层由窗口持有，用 WindowBase::add_overlay 挂到窗口上。
    */
-  explicit VolumeSliderPopup(Widget *parent = nullptr);
+  VolumeSliderPopup();
 
   /**
    * 绘制浮层面板和扬声器状态。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 protected:
   /**
    * 在浮层范围内滚动时调节音量。
    * @param delta_x 横向滚动量
    * @param delta_y 纵向滚动量
+   * @return 滚动量不为零时为真，这次滚动不再交给浮层之下的控件
    */
-  void on_mouse_wheel(float delta_x, float delta_y) override;
+  bool on_mouse_wheel(float delta_x, float delta_y) override;
 
 private:
   PlayerSlider *slider_; // 竖向音量滑条
 };
 
-VolumeSliderPopup::VolumeSliderPopup(Widget *parent) :
-  Widget(parent), slider_(new PlayerSlider(PlayerSlider::Mode::Volume, this)) {
+VolumeSliderPopup::VolumeSliderPopup() :
+  MouseWidget(nullptr), slider_(new PlayerSlider(PlayerSlider::Mode::Volume, this)) {
   set_fixed_size(kPreferredWidth, kPreferredHeight);
   set_visible(false);
   set_layout(new VBoxLayout);
@@ -61,37 +64,42 @@ VolumeSliderPopup::VolumeSliderPopup(Widget *parent) :
   connect<&PlayerSlider::set_value>(audio.volume_changed, slider_);
 }
 
-void VolumeSliderPopup::paint(SkCanvas *canvas) {
+void VolumeSliderPopup::paint(Canvas *canvas) {
   constexpr float kRadius = 18.0f;
-  const auto panel = local_bounds().makeInset(4.0f, 4.0f);
+  const auto panel = local_bounds().make_inset(4.0f, 4.0f);
   using namespace controls::player_bar;
   draw_shadow(
     canvas,
-    panel.makeOffset(0.0f, 5.0f).makeInset(3.0f, 3.0f),
+    panel.make_offset(0.0f, 5.0f).make_inset(3.0f, 3.0f),
     kRadius,
     10.0f,
-    ColorFromARGB(34, 24, 31, 42)
+    from_argb(34, 24, 31, 42)
   );
-  canvas->drawRoundRect(
-    panel, kRadius, kRadius, PaintDesc { .color = ColorFromARGB(242, 255, 255, 255) }
+  canvas->draw_round_rect(
+    panel, kRadius, kRadius, PaintDesc { .color = from_argb(242, 255, 255, 255) }
   );
-  canvas->drawRoundRect(
-    panel.makeInset(0.5f, 0.5f),
+  canvas->draw_round_rect(
+    panel.make_inset(0.5f, 0.5f),
     kRadius - 0.5f,
     kRadius - 0.5f,
     PaintDesc {
-      .color = ColorFromARGB(136, 255, 255, 255),
-      .strokeWidth = 1.0f,
-      .style = SkPaint::kStroke_Style,
+      .color = from_argb(136, 255, 255, 255),
+      .stroke_width = 1.0f,
+      .style = PaintStyle::Stroke,
     }
   );
   draw_speaker(
-    canvas, { width() * 0.5f, height() - 21.0f }, slider_->value() <= 0.001f, kTextSecondary
+    canvas,
+    Point::make(width() * 0.5f, height() - 21.0f),
+    slider_->value() <= 0.001f,
+    kTextSecondary
   );
 }
 
-void VolumeSliderPopup::on_mouse_wheel(const float, const float delta_y) {
-  if (std::abs(delta_y) > 0.001f) slider_->adjust(std::copysign(0.05f, delta_y));
+bool VolumeSliderPopup::on_mouse_wheel(const float, const float delta_y) {
+  if (std::abs(delta_y) <= 0.001f) return false;
+  slider_->adjust(std::copysign(0.05f, delta_y));
+  return true;
 }
 
 } // namespace components

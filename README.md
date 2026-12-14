@@ -21,7 +21,7 @@
 
 | 项目 | 用途 |
 | --- | --- |
-| [Pixel Journey](https://github.com/love-yuri/pixel-journey) | 项目的 C++23 桌面 UI 框架，基于 Vulkan、Skia 和 GLFW |
+| [Pixel Journey](https://github.com/love-yuri/pixel-journey) | 项目的 C++23 桌面 UI 框架，自研 2D 渲染器，渲染后端为 Direct3D 11（Windows 默认）或 Vulkan，平台层 Linux 走 Wayland、Windows 走 Win32 |
 | [qq-music-api](https://github.com/love-yuri/qq-music-api) | QQ 音乐 API 的 C++23 封装，负责登录、用户资料、歌单和歌曲数据访问 |
 | [BASS](https://www.un4seen.com/bass.html) | 音频播放与 FLAC 支持 |
 
@@ -34,10 +34,6 @@
   - Clang 19+
   - MSVC 19.38+
   - GCC 15+
-- 网页登录窗口依赖
-  - Windows：WebView2
-  - Linux：WebKitGTK（Arch 安装 `webkit2gtk-4.1`，Debian/Ubuntu 安装
-    `libwebkit2gtk-4.1-dev`）
 - Linux 版需要原生 Wayland 会话。窗口后端的构建依赖见
   [Pixel Journey 构建文档](libs/pixel-journey/README.md#快速开始)。
 - Linux 托盘使用 GIO（`gio-2.0`，由 GLib 提供）。
@@ -120,9 +116,9 @@ Windows Release 程序启动时不显示控制台窗口，Debug 构建保留控�
 - 歌词过长时自动缩小字号，仍放不下时以省略号结尾
 - 暂停时保留当前行，切歌后自动加载新歌词
 
-桌面歌词窗口继承框架的 `TransparentWindow`。支持预乘 Alpha 合成的平台由桌面合成器直接混合交换链；
-Windows 上的显卡驱动通常只支持不透明交换链（如 NVIDIA），这时先渲染到离屏纹理，读回后交给分层窗口
-逐像素合成。歌词不变时窗口不会主动重绘。
+桌面歌词窗口是带透明样式的框架 `Window`：帧缓冲按预乘 Alpha 与桌面合成，Windows 上使用框架默认的
+Direct3D 11 后端（Vulkan 后端在 Windows 上拿不到预乘合成）。拖动由系统接管，窗口位置由系统或合成器管理。
+窗口只按需重绘，歌词不变时不会主动产生帧。
 
 ## 项目结构
 

@@ -243,7 +243,8 @@ void CALLBACK bass24::Bass24::on_end(HSYNC /*unused*/, const DWORD channel, DWOR
   const auto &bass = *static_cast<const Bass24 *>(user);
   const std::weak_ptr callback = bass.on_end_.load();
   if (bass.stream_.load() == channel) {
-    ui::dispatcher.post([callback] {
+    // 同步回调在 BASS 的线程触发，回到 UI 线程后再通知播放器
+    yuri::ui::dispatcher.post([callback] {
       if (const auto notify = callback.lock()) {
         (*notify)();
       }

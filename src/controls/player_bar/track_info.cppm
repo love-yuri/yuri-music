@@ -4,11 +4,13 @@ import std;
 import models;
 import qq_music_api;
 import yuri.core;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui;
 import :player_bar_style;
 
-using namespace skia;
+using namespace yuri;
+
+using namespace graphics;
 using namespace ui::animation;
 using namespace ui::layout;
 using ui::Widget;
@@ -36,7 +38,7 @@ public:
    * 绘制封面或占位图。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
   /**
    * 请求当前专辑的封面。
@@ -47,9 +49,10 @@ public:
   static constexpr float kSize = 52.0f; // 封面边长
 
 private:
-  std::string album_mid_;                       // 当前专辑
-  std::shared_ptr<sk_sp<SkImage>> image_;       // 当前请求对应的图片槽位
-  RenderSvg icon_ { "resources/svg/play.svg" }; // 封面占位图标
+  std::string album_mid_;                                     // 当前专辑
+  ImagePtr image_;                                            // 封面，只在 UI 线程读写
+  RenderSvg icon_ { "resources/svg/play.svg" };               // 封面占位图标
+  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的控件存活标记
 };
 
 /** 歌曲信息中的粗体标题控件。 */
@@ -74,7 +77,7 @@ public:
    * 绘制标题。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   RenderText text_; // 粗体文字节点
@@ -102,7 +105,7 @@ public:
    * 淡入并裁剪两行文字。
    * @param canvas 目标画布
    */
-  void render(SkCanvas *canvas) override;
+  void render(Canvas *canvas) override;
 
 private:
   SongTitle *title_;  // 曲名
@@ -134,7 +137,7 @@ public:
 
 private:
   CoverArt *cover_;    // 专辑封面
-  SongLabels *labels_; // 曲名和歌手名
+  SongLabels *labels_; // 曲名和歌手
 };
 
 } // namespace controls::player_bar
@@ -151,30 +154,30 @@ void CoverArt::layout_children() {
   icon_.update(local_bounds());
 }
 
-void CoverArt::paint(SkCanvas *canvas) {
+void CoverArt::paint(Canvas *canvas) {
   constexpr float kRadius = 9.0f;
   const auto cover = local_bounds();
   draw_shadow(
     canvas,
-    cover.makeOffset(0.0f, 4.0f).makeInset(2.0f, 0.0f),
+    cover.make_offset(0.0f, 4.0f).make_inset(2.0f, 0.0f),
     kRadius,
     6.0f,
-    ColorFromARGB(34, 25, 36, 52)
+    from_argb(34, 25, 36, 52)
   );
 
-  if (image_ && *image_) {
+  if (image_) {
     canvas->save();
-    canvas->clipRRect(SkRRect::MakeRectXY(cover, kRadius, kRadius), true);
-    canvas->drawImageRect(*image_, cover, SkSamplingOptions(SkFilterMode::kLinear), nullptr);
+    canvas->clip_rrect(RRect::make_rect_xy(cover, kRadius, kRadius));
+    canvas->draw_image_rect(image_, cover);
     canvas->restore();
   } else {
-    canvas->drawRoundRect(cover, kRadius, kRadius, PaintDesc { .color = kAccentHot });
+    canvas->draw_round_rect(cover, kRadius, kRadius, PaintDesc { .color = kAccentHot });
     icon_.draw(canvas);
   }
 
-  const auto highlight = SkRect::MakeWH(width(), height() * 0.5f);
-  canvas->drawRoundRect(
-    highlight, kRadius, kRadius, PaintDesc { .color = ColorFromARGB(44, 255, 255, 255) }
+  const auto highlight = Rect::make_wh(width(), height() * 0.5f);
+  canvas->draw_round_rect(
+    highlight, kRadius, kRadius, PaintDesc { .color = from_argb(44, 255, 255, 255) }
   );
 }
 
@@ -182,24 +185,28 @@ void CoverArt::set_album(const std::string_view album_mid) {
   if (album_mid_ == album_mid) return;
   album_mid_ = album_mid;
   image_.reset();
+  request_repaint();
   if (album_mid.empty()) return;
 
-  image_ = std::make_shared<sk_sp<SkImage>>();
-  const std::weak_ptr pending_image = image_;
-  thread_manager->addTask([pending_image, mid = album_mid_] {
+  // 下载和解码在后台线程完成；控件只在 UI 线程访问，封面到达后请求一帧重绘
+  thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_), mid = album_mid_] {
     const auto data = curl::get(qqmusic_api::album::get_album_cover(300, mid));
-    if (!data || pending_image.expired()) return;
+    if (!data || lifetime.expired()) return;
 
-    // 旧专辑和已销毁控件的请求失效，图片只在 UI 线程写入。
-    ui::dispatcher.post([pending_image, image = decodeImage(*data)] {
-      if (const auto current = pending_image.lock()) *current = image;
-    });
+    ui::dispatcher.post(
+      [this, lifetime, mid, image = graphics::Image::from_encoded(*data)]() mutable {
+        // 控件已销毁，或这期间已经换成了别的专辑，迟到的封面直接丢弃
+        if (lifetime.expired() || album_mid_ != mid) return;
+        image_ = std::move(image);
+        request_repaint();
+      }
+    );
   });
 }
 
 SongTitle::SongTitle(Widget *parent) : Widget(parent) {
   set_fixed_height(19.0f);
-  text_.set_font(font::bold_font);
+  text_.set_font(font::bold_font());
   text_.set_font_size(14.5f);
   text_.set_color(kTextPrimary);
   text_.set_alignment(Alignment::BottomLeft);
@@ -213,7 +220,7 @@ void SongTitle::layout_children() {
   text_.update(local_bounds());
 }
 
-void SongTitle::paint(SkCanvas *canvas) {
+void SongTitle::paint(Canvas *canvas) {
   text_.draw(canvas);
 }
 
@@ -241,11 +248,11 @@ void SongLabels::set_song(const SongInfo &song) {
   start_animation(opacity_, 1.0f, 250.0f, &opacity_, CubicBezier::EaseOut());
 }
 
-void SongLabels::render(SkCanvas *canvas) {
+void SongLabels::render(Canvas *canvas) {
   canvas->save();
   const auto bounds = hit_test_bounds();
-  canvas->clipRect(bounds);
-  if (opacity_ < 1.0f) canvas->saveLayerAlphaf(&bounds, opacity_);
+  canvas->clip_rect(bounds);
+  if (opacity_ < 1.0f) canvas->save_layer_alpha(opacity_);
   Widget::render(canvas);
   if (opacity_ < 1.0f) canvas->restore();
   canvas->restore();

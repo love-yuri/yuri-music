@@ -5,21 +5,23 @@ export module components:menu_button;
 
 import std;
 import yuri.ui;
-import yuri.skia;
+import yuri.graphics;
+
+using namespace yuri;
 
 using namespace ui::layout;
 using ui::Widget;
 using namespace ui::components;
-using namespace skia;
+using namespace graphics;
 
-constexpr float kMenuRadius = 12.0f;             // 导航按钮圆角
-constexpr float kMenuFontSize = 24.0f;           // 导航字号
-constexpr SkColor kActiveMarkColor = 0xffff4c77; // 选中标记颜色
-constexpr float kActiveMarkLeft = 7.0f;          // 选中标记距左侧的距离
-constexpr float kActiveMarkWidth = 3.0f;         // 选中标记宽度
-constexpr float kActiveMarkHeight = 20.0f;       // 选中标记高度
-constexpr int kSelectedBorderAlpha = 108;        // 选中时的边线透明度
-constexpr int kHoveredBackgroundAlpha = 62;      // 悬停时的背景透明度
+constexpr float kMenuRadius = 12.0f;           // 导航按钮圆角
+constexpr float kMenuFontSize = 24.0f;         // 导航字号
+constexpr Color kActiveMarkColor = 0xffff4c77; // 选中标记颜色
+constexpr float kActiveMarkLeft = 7.0f;        // 选中标记距左侧的距离
+constexpr float kActiveMarkWidth = 3.0f;       // 选中标记宽度
+constexpr float kActiveMarkHeight = 20.0f;     // 选中标记高度
+constexpr int kSelectedBorderAlpha = 108;      // 选中时的边线透明度
+constexpr int kHoveredBackgroundAlpha = 62;    // 悬停时的背景透明度
 
 /**
  * 生成导航按钮各个交互状态的样式。
@@ -51,7 +53,7 @@ public:
    * 绘制导航按钮和当前页面的选中标记。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   bool active_ = false; // 是否选中
@@ -75,27 +77,25 @@ void MenuButton::setActive(const bool active) {
   set_style(makeMenuStyles(active));
 }
 
-void MenuButton::paint(SkCanvas *canvas) {
+void MenuButton::paint(Canvas *canvas) {
   IconButton::paint(canvas);
   if (!active_) return;
 
-  SkPaint mark;
-  mark.setAntiAlias(true);
-  mark.setColor(kActiveMarkColor);
-  const auto rect = SkRect::MakeXYWH(
+  Paint mark;
+  mark.set_color(kActiveMarkColor);
+  const auto rect = Rect::make_xywh(
     kActiveMarkLeft, (height() - kActiveMarkHeight) * 0.5f, kActiveMarkWidth, kActiveMarkHeight
   );
   constexpr auto radius = kActiveMarkWidth * 0.5f;
-  canvas->drawRoundRect(rect, radius, radius, mark);
+  canvas->draw_round_rect(rect, radius, radius, mark);
 }
 
 } // namespace components
 
 ButtonStyles makeMenuStyles(const bool active) {
-  const ButtonStyle base{
-    .background = active ? 0xb6ffffff : skia_colors::transparent,
-    .border =
-      active ? ColorFromARGB(kSelectedBorderAlpha, 255, 255, 255) : skia_colors::transparent,
+  const ButtonStyle base {
+    .background = active ? 0xb6ffffff : colors::transparent,
+    .border = active ? from_argb(kSelectedBorderAlpha, 255, 255, 255) : colors::transparent,
     .foreground = active ? 0xffcc2d56 : 0xb0181f2a,
     .padding = Insets(13.0f, 6.0f, 11.0f, 6.0f),
     .radius = kMenuRadius,
@@ -103,7 +103,7 @@ ButtonStyles makeMenuStyles(const bool active) {
   };
   ButtonStyles styles{ base, base, base, base };
   styles.hovered.background =
-    active ? 0xc6ffffff : ColorFromARGB(kHoveredBackgroundAlpha, 255, 255, 255);
+    active ? 0xc6ffffff : from_argb(kHoveredBackgroundAlpha, 255, 255, 255);
   styles.hovered.foreground = active ? base.foreground : 0xee121822;
   styles.pressed.background = 0xd6ffffff;
   styles.pressed.foreground = styles.hovered.foreground;

@@ -3,13 +3,15 @@ export module components:player_bar_playback_controls;
 import std;
 import player;
 import yuri.core;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui;
 import :player_bar_slider;
 import :player_bar_style;
 import :player_bar_transport_button;
 
-using namespace skia;
+using namespace yuri;
+
+using namespace graphics;
 using namespace ui::layout;
 using ui::Widget;
 using namespace ui::components;
@@ -46,7 +48,7 @@ public:
    * 绘制按钮后面的胶囊面板。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 };
 
 /** 用水平布局组合时长标签与可拖动的进度条。 */
@@ -141,7 +143,7 @@ public:
   void set_volume_popup_open(bool open);
 
   /** 获取由布局分配的音量按钮区域。 */
-  [[nodiscard]] SkRect volume_button_bounds() const noexcept;
+  [[nodiscard]] Rect volume_button_bounds() const noexcept;
 
 private:
   /**
@@ -184,29 +186,29 @@ TransportTray::TransportTray(Widget *parent) : Widget(parent) {
   set_preferred_width(kTrayWidth);
 }
 
-void TransportTray::paint(SkCanvas *canvas) {
+void TransportTray::paint(Canvas *canvas) {
   constexpr float kRadius = 21.0f;
-  const auto tray = local_bounds().makeInset(0.0f, 3.0f);
-  if (tray.isEmpty()) return;
+  const auto tray = local_bounds().make_inset(0.0f, 3.0f);
+  if (tray.is_empty()) return;
 
   draw_shadow(
     canvas,
-    tray.makeOffset(0.0f, 6.0f).makeInset(6.0f, 6.0f),
+    tray.make_offset(0.0f, 6.0f).make_inset(6.0f, 6.0f),
     kRadius - 4.0f,
     10.0f,
-    ColorFromARGB(24, 24, 31, 42)
+    from_argb(24, 24, 31, 42)
   );
-  canvas->drawRoundRect(
-    tray, kRadius, kRadius, PaintDesc { .color = ColorFromARGB(148, 255, 255, 255) }
+  canvas->draw_round_rect(
+    tray, kRadius, kRadius, PaintDesc { .color = from_argb(148, 255, 255, 255) }
   );
-  canvas->drawRoundRect(
-    tray.makeInset(0.5f, 0.5f),
+  canvas->draw_round_rect(
+    tray.make_inset(0.5f, 0.5f),
     kRadius,
     kRadius,
     PaintDesc {
-      .color = ColorFromARGB(142, 255, 255, 255),
-      .strokeWidth = 1.0f,
-      .style = SkPaint::kStroke_Style,
+      .color = from_argb(142, 255, 255, 255),
+      .stroke_width = 1.0f,
+      .style = PaintStyle::Stroke,
     }
   );
 }
@@ -314,8 +316,8 @@ void PlaybackControls::set_volume_popup_open(const bool open) {
   update_volume_button();
 }
 
-SkRect PlaybackControls::volume_button_bounds() const noexcept {
-  return volume_->hit_test_bounds().makeOffset(x() + tray_->x(), y() + tray_->y());
+Rect PlaybackControls::volume_button_bounds() const noexcept {
+  return volume_->hit_test_bounds().make_offset(x() + tray_->x(), y() + tray_->y());
 }
 
 void PlaybackControls::toggle_playback_mode() {

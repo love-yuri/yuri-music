@@ -5,11 +5,12 @@ export module performance_window;
 
 import std;
 import yuri.core;
-import yuri.glfw;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui;
 
-using namespace skia;
+using namespace yuri;
+
+using namespace graphics;
 using namespace ui::layout;
 using ui::Property;
 using ui::Widget;
@@ -83,7 +84,7 @@ struct FrameFooter {
  * @param frame_ms 每帧耗时
  * @return 强调色
  */
-SkColor performance_color(const theme::ColorTokens &colors, double frame_ms);
+Color performance_color(const theme::ColorTokens &colors, double frame_ms);
 
 /**
  * 根据占用率选择强调色。
@@ -91,7 +92,7 @@ SkColor performance_color(const theme::ColorTokens &colors, double frame_ms);
  * @param percent 占用率
  * @return 强调色
  */
-SkColor usage_color(const theme::ColorTokens &colors, double percent);
+Color usage_color(const theme::ColorTokens &colors, double percent);
 
 /**
  * 格式化帧率。
@@ -149,7 +150,7 @@ std::string format_footer(const FrameFooter &value);
  * @param color 文字颜色
  * @return 文字节点
  */
-ui::dsl::TextNode make_label(std::string_view text, float size, SkColor color);
+ui::dsl::TextNode make_label(std::string_view text, float size, Color color);
 
 /**
  * 创建绑定到字符串属性的文字节点。
@@ -158,7 +159,7 @@ ui::dsl::TextNode make_label(std::string_view text, float size, SkColor color);
  * @param color 文字颜色
  * @return 文字节点
  */
-ui::dsl::TextNode make_bound_label(Property<std::string> &text, float size, SkColor color);
+ui::dsl::TextNode make_bound_label(Property<std::string> &text, float size, Color color);
 
 /**
  * 创建绑定到任意属性并使用格式化函数的文字节点。
@@ -172,7 +173,7 @@ ui::dsl::TextNode make_bound_label(Property<std::string> &text, float size, SkCo
  */
 template <typename T, typename Formatter>
 ui::dsl::TextNode
-make_bound_label(Property<T> &text, float size, SkColor color, Formatter formatter) {
+make_bound_label(Property<T> &text, float size, Color color, Formatter formatter) {
   return dsl::Label("").text(text, formatter).size(size).color(color);
 }
 
@@ -194,7 +195,7 @@ ui::dsl::BoxNode make_meter_row(
   Property<T> &value,
   Formatter formatter,
   Property<float> &ratio,
-  Property<SkColor> &color,
+  Property<Color> &color,
   const theme::ColorTokens &colors
 ) {
   return dsl::HBox().spacing(8.0f).children(
@@ -262,9 +263,9 @@ public:
   Property<FrameFooter> footer {};          // 空闲帧和累计帧
   Property<float> cpu_ratio {};             // CPU 进度
   Property<float> gpu_ratio {};             // GPU 进度
-  Property<SkColor> cpu_color {};           // CPU 进度颜色
-  Property<SkColor> gpu_color {};           // GPU 进度颜色
-  Property<SkColor> fps_color {};           // 帧率颜色
+  Property<Color> cpu_color {};             // CPU 进度颜色
+  Property<Color> gpu_color {};             // GPU 进度颜色
+  Property<Color> fps_color {};             // 帧率颜色
   Property<std::vector<float>> history {};  // 帧耗时曲线
 };
 
@@ -308,7 +309,7 @@ private:
 };
 
 /** 实时展示所有窗口渲染性能的监测窗口。 */
-export class PerformanceWindow final : public glfw::Window {
+export class PerformanceWindow final : public ui::Window {
 public:
   /**
    * 创建性能监测窗口。
@@ -349,10 +350,11 @@ private:
   KeyedRepeater *card_repeater_ = nullptr;                      // 卡片列表
   std::optional<std::uint32_t> sampler_;                        // 采样定时任务
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>();   // 延迟任务使用的窗口存活标记
+  Scope events_;                                                // 本窗口拥有的信号连接
   bool monitoring_ = false;                                     // 是否已订阅性能监控
 };
 
-SkColor performance_color(const theme::ColorTokens &colors, const double frame_ms) {
+Color performance_color(const theme::ColorTokens &colors, const double frame_ms) {
   if (frame_ms <= 8.0) {
     return colors.success;
   }
@@ -362,7 +364,7 @@ SkColor performance_color(const theme::ColorTokens &colors, const double frame_m
   return colors.danger;
 }
 
-SkColor usage_color(const theme::ColorTokens &colors, const double percent) {
+Color usage_color(const theme::ColorTokens &colors, const double percent) {
   if (percent < 60.0) {
     return colors.success;
   }
@@ -432,12 +434,12 @@ std::string format_footer(const FrameFooter &value) {
   );
 }
 
-ui::dsl::TextNode make_label(const std::string_view text, const float size, const SkColor color) {
+ui::dsl::TextNode make_label(const std::string_view text, const float size, const Color color) {
   return dsl::Label(text).size(size).color(color);
 }
 
 ui::dsl::TextNode
-make_bound_label(Property<std::string> &text, const float size, const SkColor color) {
+make_bound_label(Property<std::string> &text, const float size, const Color color) {
   return dsl::Label("").text(text).size(size).color(color);
 }
 
@@ -539,7 +541,7 @@ ui::dsl::BoxNode WindowCard::build_content() {
         make_bound_label(model_.fps, 30.0f, colors_.text_muted, format_fps)
           .bind([this](Widget &widget) {
             auto *label = static_cast<Label *>(&widget);
-            return model_.fps_color.bind([label](const SkColor color) {
+            return model_.fps_color.bind([label](const Color color) {
               label->set_color(color);
             });
           }),
@@ -564,15 +566,16 @@ ui::dsl::BoxNode WindowCard::build_content() {
 }
 
 PerformanceWindow::PerformanceWindow(const int width, const int height) :
-  Window(width, height, "渲染性能") {
-  background_color_ = theme_.colors.page;
+  ui::Window(width, height, "渲染性能") {
+  set_background(theme_.colors.page);
   // 窄于设计宽度会截断汇总列和帧率，限制原生窗口的最小尺寸
   set_size_limits(420, 680);
-  set_dark_title_bar(true);
+  native_window().set_dark_title_bar(true);
   setup_ui();
   // 通知挂在窗口的覆盖层上，颜色跟随工具窗口的深色主题
-  set_overlay(new NotificationContainer(theme_.colors));
-  overlay_->set_margin(Insets(18.0f, 16.0f));
+  auto *const notifications = new NotificationContainer(theme_.colors);
+  notifications->set_margin(Insets(18.0f, 16.0f));
+  add_overlay(notifications);
   sample_stats();
 
   // 定时任务在后台线程触发，回到 UI 线程后才能更新视图模型
@@ -586,13 +589,13 @@ PerformanceWindow::PerformanceWindow(const int width, const int height) :
   profiling::render_stats->begin_monitoring();
   monitoring_ = true;
 
-  connect(closed, [this] {
+  events_.store(closed.connect([this] {
     stop_sampler();
     if (monitoring_) {
       profiling::render_stats->end_monitoring();
       monitoring_ = false;
     }
-  });
+  }));
 }
 
 PerformanceWindow::~PerformanceWindow() {
@@ -635,7 +638,7 @@ void PerformanceWindow::setup_ui() {
           )
         )
     )
-    .mount(this);
+    .mount(&content());
 
   card_repeater_ = new KeyedRepeater(
     [this](Widget &parent) {

@@ -9,7 +9,7 @@ import std;
 import yuri.ui.core;
 import yuri.ui.components;
 
-using ui::Widget;
+using yuri::ui::Widget;
 
 /**
  * 获取控件的可读类型名，无法反修饰时退回原始名称。

@@ -2,8 +2,11 @@ export module pages:profile_validity;
 
 import yuri.ui;
 import yuri.ui.dsl;
+import yuri.graphics;
 import :settings_style;
 import std;
+
+using namespace yuri;
 
 using namespace ui::layout;
 using ui::Widget;
@@ -35,7 +38,7 @@ public:
    * 绘制顶部分隔线、行背景和子控件。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   Label *remaining_; // 剩余有效期文案
@@ -75,7 +78,7 @@ void pages::ProfileValidity::set_remaining_text(const std::string_view text) con
   remaining_->set_text(text);
 }
 
-void pages::ProfileValidity::paint(SkCanvas *canvas) {
+void pages::ProfileValidity::paint(Canvas *canvas) {
   draw_separator(canvas, 0.0f, width());
   Border::paint(canvas);
 }

@@ -4,9 +4,12 @@ import std;
 import yuri.ui;
 import yuri.ui.dsl;
 import yuri.core;
+import yuri.graphics;
 import qq_music_api;
 import store;
 import :settings_style;
+
+using namespace yuri;
 
 using namespace ui::layout;
 using ui::Widget;
@@ -45,20 +48,27 @@ private:
   /** 构建扫码面板。 */
   void setup_ui();
 
+  /**
+   * 按扫码状态更新提示文字，登录成功后保存登录状态并返回账号设置。
+   * @param status 扫码状态
+   */
+  void on_login_status(const qqmusic_api::auth::QrStatus &status);
+
   /** 计算二维码与文字并排时的高度。 */
   [[nodiscard]] float inline_height() const noexcept;
 
   /** 计算二维码和文字上下堆叠时的高度。 */
   [[nodiscard]] float stacked_height() const;
 
-  Button *back_;                 // 返回账号设置
-  Border *qr_panel_;             // 二维码白色底板
-  Widget *qr_stack_widget_;      // 二维码切换容器
-  Image *qr_code_;               // 二维码图片
-  StrongLabel *title_;           // 标题
-  Label *tip_label_;             // 状态提示
-  bool stacked_ = false;         // 是否上下堆叠
-  std::future<void> login_task_; // 获取二维码的后台任务
+  Button *back_;                                              // 返回账号设置
+  Border *qr_panel_;                                          // 二维码白色底板
+  Widget *qr_stack_widget_;                                   // 二维码切换容器
+  ui::components::Image *qr_code_;                            // 二维码图片
+  StrongLabel *title_;                                        // 标题
+  Label *tip_label_;                                          // 状态提示
+  bool stacked_ = false;                                      // 是否上下堆叠
+  std::future<void> login_task_;                              // 获取二维码的后台任务
+  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的面板存活标记
 };
 
 } // namespace pages
@@ -71,6 +81,8 @@ pages::ProfileQr::ProfileQr(Widget *parent) :
 }
 
 pages::ProfileQr::~ProfileQr() {
+  // 先让已投递、尚未执行的 UI 任务失效，再等后台任务结束
+  lifetime_.reset();
   if (login_task_.valid()) {
     login_task_.wait();
     qqmusic_api::auth::cancel();
@@ -119,28 +131,51 @@ void pages::ProfileQr::start_login() {
   }
 
   tip_label_->set_text("请使用手机 QQ 扫一扫");
-  auto *const stack = qr_stack_widget_->layout<StackLayout>();
-  void(stack->show(*qr_stack_widget_->children().front()));
-  login_task_ = thread_manager->addTask([this, stack] {
+  void(qr_stack_widget_->layout<StackLayout>()->show(*qr_stack_widget_->children().front()));
+  // 请求和扫码轮询都在后台线程进行，状态回调也在轮询线程触发：
+  // 控件只在 UI 线程访问，面板销毁后迟到的结果直接丢弃
+  login_task_ = thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_)] {
     using namespace qqmusic_api;
-    const auto result = auth::login([this](const auth::QrStatus &status) {
-      tip_label_->set_text(status.message);
-      if (status.state == auth::QrState::Done) {
-        if (store::user_profile_store->reset_cookie(status.cookie)) {
-          NotificationService::service().notify("已登录 QQ 音乐", NotificationType::Success);
-          back_->clicked.emit();
-        } else {
-          tip_label_->set_text("保存登录状态失败，请返回重试");
+    const auto result = auth::login([this, lifetime](const auth::QrStatus &status) {
+      ui::dispatcher.post([this, lifetime, status]() mutable {
+        if (!lifetime.expired()) {
+          on_login_status(status);
         }
-      }
+      });
     });
     if (!result.success) {
-      tip_label_->set_text(result.message);
+      ui::dispatcher.post([this, lifetime, message = result.message] {
+        if (!lifetime.expired()) {
+          tip_label_->set_text(message);
+        }
+      });
       return;
     }
-    qr_code_->load_from_data(result.image.data(), result.image.size());
-    void(stack->show(*qr_code_));
+    // 二维码在后台解码，回到 UI 线程后交给图片控件
+    const std::string_view bytes(
+      reinterpret_cast<const char *>(result.image.data()), result.image.size()
+    );
+    auto picture = graphics::Image::from_encoded(bytes);
+    ui::dispatcher.post([this, lifetime, picture = std::move(picture)]() mutable {
+      if (lifetime.expired()) {
+        return;
+      }
+      qr_code_->set_image(std::move(picture));
+      qr_stack_widget_->layout<StackLayout>()->show(*qr_code_);
+    });
   });
+}
+
+void pages::ProfileQr::on_login_status(const qqmusic_api::auth::QrStatus &status) {
+  tip_label_->set_text(status.message);
+  if (status.state != qqmusic_api::auth::QrState::Done) return;
+
+  if (store::user_profile_store->reset_cookie(status.cookie)) {
+    NotificationService::service().notify("已登录 QQ 音乐", NotificationType::Success);
+    back_->clicked.emit();
+  } else {
+    tip_label_->set_text("保存登录状态失败，请返回重试");
+  }
 }
 
 void pages::ProfileQr::set_stacked(const bool stacked) {
@@ -160,8 +195,8 @@ void pages::ProfileQr::layout_children() {
   const auto top = style::kRowPadding;
   const auto inner_width = std::max(0.0f, width_ - 2.0f * inset);
   const auto inner_height = std::max(0.0f, height_ - 2.0f * top);
-  const auto title_height = title_->desired_size().height();
-  const auto tip_height = tip_label_->desired_size().height();
+  const auto title_height = title_->desired_size().height;
+  const auto tip_height = tip_label_->desired_size().height;
   const auto back_size = back_->desired_size();
 
   if (stacked_) {
@@ -172,14 +207,14 @@ void pages::ProfileQr::layout_children() {
     title_->set_geometry(inset, title_y, inner_width, title_height);
     const auto tip_y = title_y + title_height + style::kLineSpacing;
     tip_label_->set_geometry(inset, tip_y, inner_width, tip_height);
-    const auto back_x = inset + std::max(0.0f, inner_width - back_size.width()) * 0.5f;
+    const auto back_x = inset + std::max(0.0f, inner_width - back_size.width) * 0.5f;
     back_->set_geometry(
-      back_x, tip_y + tip_height + style::kQrSpacing, back_size.width(), back_size.height()
+      back_x, tip_y + tip_height + style::kQrSpacing, back_size.width, back_size.height
     );
   } else {
     // 二维码靠左顶替头像的位置，文字占中间，返回按钮固定在行尾
     const auto text_width = std::max(
-      0.0f, inner_width - style::kQrPanelSize - 2.0f * style::kQrSpacing - back_size.width()
+      0.0f, inner_width - style::kQrPanelSize - 2.0f * style::kQrSpacing - back_size.width
     );
     const auto text_x = inset + style::kQrPanelSize + style::kQrSpacing;
     const auto text_height = title_height + style::kLineSpacing + tip_height;
@@ -189,9 +224,9 @@ void pages::ProfileQr::layout_children() {
     tip_label_->set_geometry(
       text_x, text_y + title_height + style::kLineSpacing, text_width, tip_height
     );
-    const auto back_y = top + std::max(0.0f, inner_height - back_size.height()) * 0.5f;
+    const auto back_y = top + std::max(0.0f, inner_height - back_size.height) * 0.5f;
     back_->set_geometry(
-      inset + inner_width - back_size.width(), back_y, back_size.width(), back_size.height()
+      inset + inner_width - back_size.width, back_y, back_size.width, back_size.height
     );
   }
 
@@ -203,9 +238,9 @@ float pages::ProfileQr::inline_height() const noexcept {
 }
 
 float pages::ProfileQr::stacked_height() const {
-  return settings_style::kQrPanelSize + settings_style::kQrSpacing + title_->desired_size().height()
-         + settings_style::kLineSpacing + tip_label_->desired_size().height()
-         + settings_style::kQrSpacing + back_->desired_size().height()
+  return settings_style::kQrPanelSize + settings_style::kQrSpacing + title_->desired_size().height
+         + settings_style::kLineSpacing + tip_label_->desired_size().height
+         + settings_style::kQrSpacing + back_->desired_size().height
          + 2.0f * settings_style::kRowPadding;
 }
 

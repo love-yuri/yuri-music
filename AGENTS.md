@@ -24,11 +24,16 @@ cmake --build build
 
 CMake 4.0+, Ninja, and a compiler with C++23 module support are required (Clang 19+ on
 Linux; MSVC 19.38+ or GCC 15+ where supported). The build also expects the external
-`yuri_lib` target and 64-bit BASS libraries described by `cmake/bass.cmake`; the web login
-window uses WebView2 on Windows and WebKitGTK (`webkit2gtk-4.1`) on Linux. Use
-`cmake --build build --clean-first` after module dependency changes.
+`yuri_lib` target and 64-bit BASS libraries described by `cmake/bass.cmake`. Platform and
+renderer dependencies come with `libs/pixel-journey` (Vulkan SDK, FreeType, Fontconfig,
+libpng, libjpeg-turbo, expat, waylandpp and xkbcommon on Linux; Direct3D 11 and DXGI from the
+Windows SDK). Use `cmake --build build --clean-first` after module dependency changes.
 
-No automated tests or coverage threshold are currently configured. At minimum, contributors
+The framework's own tests are built and registered by the `libs/pixel-journey` subdirectory; run
+them with `ctest --test-dir build/libs/pixel-journey --output-on-failure` (`mouse_dispatch_test`
+needs no display, `graphics_test` needs a GPU). `vbox_stretch_yields_height` and
+`property_thread_hop` fail independently of this app. There are no app-level tests or a coverage
+threshold. At minimum, contributors
 must complete a clean build and manually exercise the affected page, playback control, or
 login flow. If tests are added through CTest, run them with
 `ctest --test-dir build --output-on-failure` and name test files after the feature under test.

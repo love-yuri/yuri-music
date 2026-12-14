@@ -5,6 +5,8 @@
 import yuri.application;
 import main_window;
 
+using namespace yuri;
+
 /** 启动音乐主窗口。 */
 int main() {
   Application::init();

@@ -14,6 +14,8 @@ import :song_cache;
 
 namespace player {
 
+using namespace yuri;
+
 using namespace qqmusic_api::song;
 
 export using AudioSource = std::variant<std::filesystem::path, std::string>; // 本地路径或网络 URL

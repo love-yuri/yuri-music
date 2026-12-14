@@ -7,6 +7,8 @@ import yuri.core;
 import :audio_player;
 import :bass24_player;
 
+using namespace yuri;
+
 constexpr int kPageSize = 30; // 每次加载的歌曲数量
 
 namespace player {

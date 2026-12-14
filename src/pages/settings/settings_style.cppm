@@ -5,10 +5,12 @@
 export module pages:settings_style;
 
 import std;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui;
 
-using namespace skia;
+using namespace yuri;
+
+using namespace graphics;
 using namespace ui::layout;
 using namespace ui::theme;
 using ui::Widget;
@@ -43,9 +45,9 @@ inline constexpr float kQrQuietZone = 12.0f;    // 二维码底板内的留白
 inline constexpr float kQrSpacing = 20.0f;      // 二维码、文字与返回按钮之间的间距
 inline constexpr float kQrInlineWidth = 500.0f; // 内容列达到此宽度时二维码与文字并排
 
-inline constexpr SkColor kSeparator = ColorFromARGB(153, 217, 225, 235); // 列表内分隔线颜色
-inline constexpr SkColor kCardEdge = ColorFromARGB(140, 255, 255, 255);  // 列表边缘的高光颜色
-inline constexpr SkColor kTileColor = ColorFromARGB(255, 42, 140, 233);  // 性能监测图标块颜色
+inline constexpr Color kSeparator = from_argb(153, 217, 225, 235); // 列表内分隔线颜色
+inline constexpr Color kCardEdge = from_argb(140, 255, 255, 255);  // 列表边缘的高光颜色
+inline constexpr Color kTileColor = from_argb(255, 42, 140, 233);  // 性能监测图标块颜色
 
 } // namespace pages::settings_style
 
@@ -71,7 +73,7 @@ public:
    * 设置文字颜色。
    * @param color 文字颜色
    */
-  void set_color(SkColor color);
+  void set_color(Color color);
 
   /**
    * 设置文字。
@@ -89,14 +91,14 @@ public:
    * 绘制文字。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
   /** 更新文字的绘制区域。 */
   void layout_children() override;
 
 protected:
   /** 测量原始文字的尺寸。 */
-  [[nodiscard]] SkSize measure_content() const override;
+  [[nodiscard]] Size measure_content() const override;
 
 private:
   ui::render::RenderText text_; // 文字节点
@@ -111,19 +113,19 @@ public:
    * @param color 底色
    * @param parent 父控件
    */
-  explicit IconTile(std::string_view icon, SkColor color, Widget *parent = nullptr);
+  explicit IconTile(std::string_view icon, Color color, Widget *parent = nullptr);
 
   /**
    * 绘制底色和图标。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
   /** 更新图标的绘制区域。 */
   void layout_children() override;
 
 private:
-  SkColor color_;              // 底色
+  Color color_;                // 底色
   ui::render::RenderSvg icon_; // 居中绘制的 SVG 图标
 };
 
@@ -141,7 +143,7 @@ void style_accessory_button(Button &button, const Theme &theme, bool prominent);
  * @param y 分隔线在控件内的纵坐标
  * @param width 控件宽度
  */
-void draw_separator(SkCanvas *canvas, float y, float width);
+void draw_separator(Canvas *canvas, float y, float width);
 
 } // namespace pages
 
@@ -149,8 +151,8 @@ void draw_separator(SkCanvas *canvas, float y, float width);
  * 取半粗字体，半粗字体文件缺失时退回默认字体。
  * @return 半粗字体
  */
-SkFont semi_bold_font() {
-  return font::bold_font.getTypeface() ? font::bold_font : font::default_font;
+Font semi_bold_font() {
+  return font::bold_font().typeface() ? font::bold_font() : font::default_font();
 }
 
 /**
@@ -174,24 +176,24 @@ ButtonStyles accessory_button_styles(const Theme &theme, const bool prominent) {
 void pages::style_accessory_button(Button &button, const Theme &theme, const bool prominent) {
   button.set_style(accessory_button_styles(theme, prominent));
   // 窄窗口下优先压缩旁边的说明文字，按钮不收缩，文字不会被省略
-  button.set_min_width(button.desired_size().width());
+  button.set_min_width(button.desired_size().width);
 }
 
-void pages::draw_separator(SkCanvas *canvas, const float y, const float width) {
+void pages::draw_separator(Canvas *canvas, const float y, const float width) {
   auto top = y;
   auto left = settings_style::kRowInset;
   auto right = width;
-  const auto matrix = canvas->getLocalToDeviceAs3x3();
-  if (matrix.isTranslate()) {
+  const auto matrix = canvas->total_matrix();
+  if (matrix.is_translate()) {
     // 合入父控件的小数偏移后吸附到设备像素，分隔线保持一像素清晰
-    const auto dx = matrix.getTranslateX();
-    const auto dy = matrix.getTranslateY();
+    const auto dx = matrix.translate_x();
+    const auto dy = matrix.translate_y();
     top = std::round(y + dy) - dy;
     left = std::round(left + dx) - dx;
     right = std::round(right + dx) - dx;
   }
-  canvas->drawRect(
-    SkRect::MakeLTRB(left, top, right, top + 1.0f),
+  canvas->draw_rect(
+    Rect::make_ltrb(left, top, right, top + 1.0f),
     ui::render::PaintDesc { .color = settings_style::kSeparator }
   );
 }
@@ -207,7 +209,7 @@ void pages::StrongLabel::set_font_size(const float size) {
   mark_layout_dirty();
 }
 
-void pages::StrongLabel::set_color(const SkColor color) {
+void pages::StrongLabel::set_color(const Color color) {
   text_.set_color(color);
   request_repaint();
 }
@@ -221,7 +223,7 @@ void pages::StrongLabel::set_context_alignment(const Alignment alignment) {
   text_.set_alignment(alignment);
 }
 
-void pages::StrongLabel::paint(SkCanvas *canvas) {
+void pages::StrongLabel::paint(Canvas *canvas) {
   text_.draw(canvas);
 }
 
@@ -229,18 +231,18 @@ void pages::StrongLabel::layout_children() {
   text_.update(local_bounds());
 }
 
-SkSize pages::StrongLabel::measure_content() const {
+Size pages::StrongLabel::measure_content() const {
   return text_.measure_text();
 }
 
-pages::IconTile::IconTile(const std::string_view icon, const SkColor color, Widget *parent) :
+pages::IconTile::IconTile(const std::string_view icon, const Color color, Widget *parent) :
   Widget(parent), color_(color), icon_(icon) {
   set_fixed_size(settings_style::kTileSize, settings_style::kTileSize);
   icon_.set_alignment(Alignment::Center);
 }
 
-void pages::IconTile::paint(SkCanvas *canvas) {
-  canvas->drawRoundRect(
+void pages::IconTile::paint(Canvas *canvas) {
+  canvas->draw_round_rect(
     local_bounds(),
     settings_style::kTileRadius,
     settings_style::kTileRadius,

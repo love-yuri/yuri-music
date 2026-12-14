@@ -13,6 +13,8 @@ import player;
 import qq_music_api;
 import yuri.core;
 
+using namespace yuri;
+
 constexpr char kWatcherName[] = "org.kde.StatusNotifierWatcher";        // 托盘服务名
 constexpr char kWatcherPath[] = "/StatusNotifierWatcher";               // 托盘服务对象路径
 constexpr char kItemPath[] = "/StatusNotifierItem";                     // 托盘图标对象路径

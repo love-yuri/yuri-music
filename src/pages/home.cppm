@@ -5,30 +5,32 @@ export module pages:home;
 
 import std;
 import yuri.ui;
-import yuri.skia;
+import yuri.graphics;
 import components;
+
+using namespace yuri;
 
 using namespace ui::layout;
 using ui::Widget;
 using namespace ui::components;
-using namespace skia;
+using namespace graphics;
 using namespace components;
 
-constexpr SkColor kHomeTitleColor = ColorFromARGB(255, 20, 26, 36);     // 首页标题色
-constexpr SkColor kHomeSubtitleColor = ColorFromARGB(178, 55, 68, 87);  // 首页副标题色
-constexpr SkColor kHomePageFill = ColorFromARGB(104, 255, 255, 255);    // 页面底色
-constexpr SkColor kHomeHeaderFill = ColorFromARGB(70, 255, 255, 255);   // 页眉底色
-constexpr SkColor kHomeHeaderStroke = ColorFromARGB(66, 255, 255, 255); // 页眉边线色
-constexpr Insets kHomePadding(34.0f, 28.0f, 36.0f, 28.0f);              // 首页内容内边距
-constexpr float kWideGrid = 560.0f;                                     // 改用两列的内容宽度
-constexpr float kGridTop = 148.0f;   // 推荐列表相对内容顶部的距离
-constexpr float kCardHeight = 82.0f; // 推荐卡片高度
-constexpr float kRowGap = 14.0f;     // 卡片行间距
+constexpr Color kHomeTitleColor = from_argb(255, 20, 26, 36);     // 首页标题色
+constexpr Color kHomeSubtitleColor = from_argb(178, 55, 68, 87);  // 首页副标题色
+constexpr Color kHomePageFill = from_argb(104, 255, 255, 255);    // 页面底色
+constexpr Color kHomeHeaderFill = from_argb(70, 255, 255, 255);   // 页眉底色
+constexpr Color kHomeHeaderStroke = from_argb(66, 255, 255, 255); // 页眉边线色
+constexpr Insets kHomePadding(34.0f, 28.0f, 36.0f, 28.0f);        // 首页内容内边距
+constexpr float kWideGrid = 560.0f;                               // 改用两列的内容宽度
+constexpr float kGridTop = 148.0f;                                // 推荐列表相对内容顶部的距离
+constexpr float kCardHeight = 82.0f;                              // 推荐卡片高度
+constexpr float kRowGap = 14.0f;                                  // 卡片行间距
 
-constexpr SkColor kIconBlue = ColorFromARGB(255, 42, 140, 233);   // 蓝色图标
-constexpr SkColor kIconRose = ColorFromARGB(255, 255, 76, 119);   // 玫红图标
-constexpr SkColor kIconTeal = ColorFromARGB(255, 16, 178, 180);   // 青色图标
-constexpr SkColor kIconOrange = ColorFromARGB(255, 245, 155, 54); // 橙色图标
+constexpr Color kIconBlue = from_argb(255, 42, 140, 233);   // 蓝色图标
+constexpr Color kIconRose = from_argb(255, 255, 76, 119);   // 玫红图标
+constexpr Color kIconTeal = from_argb(255, 16, 178, 180);   // 青色图标
+constexpr Color kIconOrange = from_argb(255, 245, 155, 54); // 橙色图标
 
 /**
  * 根据外部宽度选择推荐卡片的列数。
@@ -62,7 +64,7 @@ public:
    * 绘制首页背景。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   Label *greeting_text{};                         // 标题
@@ -134,35 +136,35 @@ void HomeContent::layout_children() {
   Widget::layout_children();
 }
 
-void HomeContent::paint(SkCanvas *canvas) {
-  SkPaint panel;
-  panel.setAntiAlias(true);
-  panel.setColor(kHomePageFill);
-  canvas->drawRect(local_bounds(), panel);
+void HomeContent::paint(Canvas *canvas) {
+  Paint panel;
+  panel.set_anti_alias(true);
+  panel.set_color(kHomePageFill);
+  canvas->draw_rect(local_bounds(), panel);
 
-  SkPaint header_fill;
-  header_fill.setAntiAlias(true);
-  header_fill.setColor(kHomeHeaderFill);
-  const auto header_rect = SkRect::MakeXYWH(22.0f, 18.0f, std::max(0.0f, width_ - 44.0f), 92.0f);
-  canvas->drawRoundRect(header_rect, 16.0f, 16.0f, header_fill);
+  Paint header_fill;
+  header_fill.set_anti_alias(true);
+  header_fill.set_color(kHomeHeaderFill);
+  const auto header_rect = Rect::make_xywh(22.0f, 18.0f, std::max(0.0f, width_ - 44.0f), 92.0f);
+  canvas->draw_round_rect(header_rect, 16.0f, 16.0f, header_fill);
 
-  SkPaint header_stroke;
-  header_stroke.setAntiAlias(true);
-  header_stroke.setStyle(SkPaint::kStroke_Style);
-  header_stroke.setStrokeWidth(1.0f);
-  header_stroke.setColor(kHomeHeaderStroke);
-  canvas->drawRoundRect(header_rect, 16.0f, 16.0f, header_stroke);
+  Paint header_stroke;
+  header_stroke.set_anti_alias(true);
+  header_stroke.set_style(PaintStyle::Stroke);
+  header_stroke.set_stroke_width(1.0f);
+  header_stroke.set_color(kHomeHeaderStroke);
+  canvas->draw_round_rect(header_rect, 16.0f, 16.0f, header_stroke);
 
-  SkPaint glow;
-  glow.setAntiAlias(true);
-  glow.setColor(ColorFromARGB(24, 255, 76, 119));
+  Paint glow;
+  glow.set_anti_alias(true);
+  glow.set_color(from_argb(24, 255, 76, 119));
   constexpr float kGlowSigma = 24.0f;
-  const auto glow_rect = SkRect::MakeXYWH(width_ - 220.0f, -58.0f, 230.0f, 150.0f);
-  const auto glow_bounds = glow_rect.makeOutset(kGlowSigma * 3.0f, kGlowSigma * 3.0f);
-  SkPaint glow_layer;
-  glow_layer.setImageFilter(SkImageFilters::Blur(kGlowSigma, kGlowSigma, nullptr));
-  canvas->saveLayer(&glow_bounds, &glow_layer);
-  canvas->drawOval(glow_rect, glow);
+  const auto glow_rect = Rect::make_xywh(width_ - 220.0f, -58.0f, 230.0f, 150.0f);
+  const auto glow_bounds = glow_rect.make_outset(kGlowSigma * 3.0f, kGlowSigma * 3.0f);
+  Paint glow_layer;
+  glow_layer.set_blur_sigma(kGlowSigma);
+  canvas->save_layer(&glow_bounds, &glow_layer);
+  canvas->draw_oval(glow_rect, glow);
   canvas->restore();
 }
 
