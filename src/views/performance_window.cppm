@@ -47,10 +47,12 @@ struct FrameMetrics {
 
 /** 帧耗时分解。 */
 struct FrameBreakdown {
-  double layout_ms = 0.0; // 布局耗时
-  double render_ms = 0.0; // 绘制耗时
-  double submit_ms = 0.0; // 提交耗时
-  bool active = false;    // 最近一秒是否有新帧
+  double layout_ms = 0.0;  // 布局耗时
+  double render_ms = 0.0;  // 绘制耗时
+  double record_ms = 0.0;  // 后端录制与提交
+  double acquire_ms = 0.0; // 取帧等待
+  double present_ms = 0.0; // 呈现耗时
+  bool active = false;     // 最近一秒是否有新帧
 
   /** 比较耗时分解是否相同。 */
   bool operator==(const FrameBreakdown &) const = default;
@@ -238,8 +240,7 @@ ui::dsl::BoxNode make_kpi_cell(
     .spacing(12.0f)
     .children(
       make_label(caption, 11.0f, colors.text_muted).content_align(Alignment::Center),
-      make_bound_label(value, 24.0f, colors.text_title, formatter)
-      .content_align(Alignment::Center)
+      make_bound_label(value, 24.0f, colors.text_title, formatter).content_align(Alignment::Center)
     );
 }
 
@@ -396,7 +397,12 @@ std::string format_breakdown(const FrameBreakdown &value) {
     return "—";
   }
   return std::format(
-    "布局 {:.2f} · 绘制 {:.2f} · 提交 {:.2f} ms", value.layout_ms, value.render_ms, value.submit_ms
+    "取帧 {:.2f} · 布局 {:.2f} · 绘制 {:.2f} · 录制 {:.2f} · 呈现 {:.2f} ms",
+    value.acquire_ms,
+    value.layout_ms,
+    value.render_ms,
+    value.record_ms,
+    value.present_ms
   );
 }
 
@@ -449,7 +455,15 @@ void WindowCardModel::update(
 ) {
   title.set(stats.title.empty() ? "未命名窗口" : stats.title);
   meta.set(
-    std::format("{} × {} · {}", stats.width, stats.height, stats.visible ? "渲染中" : "已隐藏")
+    std::format(
+      "{}{} × {} · {} 次绘制 · {} 层 · {} KiB",
+      stats.visible ? "" : "已隐藏 · ",
+      stats.width,
+      stats.height,
+      stats.counters.draw_calls,
+      stats.counters.layer_count,
+      stats.counters.upload_bytes / 1024
+    )
   );
 
   fps.set({ stats.fps, stats.active });
@@ -464,7 +478,9 @@ void WindowCardModel::update(
     {
       stats.layout_ms,
       stats.render_ms,
-      stats.submit_ms,
+      stats.record_ms,
+      stats.acquire_ms,
+      stats.present_ms,
       stats.active,
     }
   );
