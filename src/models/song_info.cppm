@@ -34,6 +34,7 @@ export {
     int duration;           // 时长 单位s
     std::string mid;        // 歌曲 mid
     std::string album_mid;  // 专辑 mid
+    std::string album_pmid; // 带版本的专辑图片标识
     bool has_flac {};       // 是否存在 flac 音源
     bool has_ape {};        // 是否存在 ape 音源
     bool has_mp3_320 {};    // 是否存在 320k mp3 音源
@@ -58,7 +59,7 @@ export {
      * 使用qq音乐api返回的信息直接构造
      * @param music api返回的music信息
      */
-    static SongInfo from_api(const SonglistType& music) {
+    static SongInfo from_api(const SonglistType &music) {
       return SongInfo {
         .title = std::string(music.title),
         .artist = format_singers(music.singer),
@@ -66,6 +67,7 @@ export {
         .duration = music.interval,
         .mid = std::string(music.mid),
         .album_mid = std::string(music.album.mid),
+        .album_pmid = music.album.pmid,
         .has_flac = music.file.size_flac > 0,
         .has_ape = music.file.size_ape > 0,
         .has_mp3_320 = music.file.size_320mp3 > 0,
@@ -75,7 +77,6 @@ export {
     }
   };
 }
-
 
 std::string format_singers(const std::vector<SingerType> &singers) {
   if (singers.empty()) {

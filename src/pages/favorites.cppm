@@ -43,6 +43,12 @@ public:
   void paint(Canvas *canvas) override;
 
 private:
+  /** 同一专辑的歌曲共用一次请求和一张封面。 */
+  struct AlbumCover {
+    std::vector<SongItem *> rows; // 本页中属于该专辑的歌曲行
+    ImagePtr image;               // 已加载的封面
+  };
+
   /**
    * 根据滚动位置检查是否需要加载更多歌曲。
    * @param scroll_offset 当前滚动偏移
@@ -57,9 +63,26 @@ private:
 
   /**
    * 将新加载的歌曲添加到列表。
-   * @param count 这次加载的歌曲数量
+   * @param songs 后台加载完成时的歌曲快照
    */
-  void show_loaded_songs(std::size_t count);
+  void show_loaded_songs(std::span<const SongInfo> songs);
+
+  /**
+   * 获取专辑封面，跨专辑重复或下载失败时用备用地址核对一次。
+   * @param song 提供专辑和图片标识的歌曲
+   * @param retry 是否正在使用备用地址
+   */
+  void load_cover(const SongInfo &song, bool retry = false);
+
+  /**
+   * 在 UI 线程校验响应并分发给同一专辑的歌曲行。
+   * @param album_mid 发起请求的专辑标识
+   * @param image 解码结果，失败时为空
+   * @param hash 封面响应的摘要
+   * @param retry 是否为备用地址返回的结果
+   */
+  void
+  apply_cover(const std::string &album_mid, const ImagePtr &image, std::size_t hash, bool retry);
 
   /**
    * 处理歌曲行双击事件。
@@ -85,14 +108,16 @@ private:
    */
   void on_current_song_changed(const std::shared_ptr<const SongInfo> &info);
 
-  std::shared_ptr<PlaylistSource> playlist_source_; // 页面展示的“我喜欢”歌单
-  SongItem *selected_item_ {};                      // 当前页面选中的歌曲项
-  ScrollArea *items_ {};                            // 歌曲列表
-  std::vector<SongItem *> song_items_;              // 按列表顺序保存歌曲项
-  ContextMenu *song_context_menu_;                  // 挂在根窗口上的歌曲上下文菜单
-  const SongItem *context_menu_item_ {};            // 菜单对应的歌曲行
-  std::string current_song_mid_;                    // 当前歌曲标识，用于选中稍后显示的歌曲行
-  bool finding_playlist_ = false;                   // 是否正在查找歌单
+  std::shared_ptr<PlaylistSource> playlist_source_;           // 页面展示的“我喜欢”歌单
+  SongItem *selected_item_ {};                                // 当前页面选中的歌曲项
+  ScrollArea *items_ {};                                      // 歌曲列表
+  std::vector<SongItem *> song_items_;                        // 按列表顺序保存歌曲项
+  std::unordered_map<std::string, AlbumCover> covers_;        // 专辑标识对应的封面和歌曲行
+  std::unordered_map<std::size_t, std::string> cover_owners_; // 首次收到相同图片数据的专辑
+  ContextMenu *song_context_menu_;                            // 挂在根窗口上的歌曲上下文菜单
+  const SongItem *context_menu_item_ {};                      // 菜单对应的歌曲行
+  std::string current_song_mid_;  // 当前歌曲标识，用于选中稍后显示的歌曲行
+  bool finding_playlist_ = false; // 是否正在查找歌单
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的页面存活标记
 };
 
@@ -195,9 +220,10 @@ void FavoritesPage::find_playlist() {
       if (info) {
         playlist_source_ = std::make_shared<PlaylistSource>(std::move(*info));
         playlist_source_->connect_page_loaded([this, lifetime](const std::span<SongInfo> songs) {
-          ui::dispatcher.post([this, lifetime, count = songs.size()] {
+          // 回调返回后歌单可能继续扩容，直接把本批歌曲的快照交给 UI 线程。
+          ui::dispatcher.post([this, lifetime, page = std::vector(songs.begin(), songs.end())] {
             if (!lifetime.expired()) {
-              show_loaded_songs(count);
+              show_loaded_songs(page);
             }
           });
         });
@@ -207,16 +233,22 @@ void FavoritesPage::find_playlist() {
   });
 }
 
-void FavoritesPage::show_loaded_songs(const std::size_t count) {
-  const auto first = song_items_.size();
-  const auto end = first + count;
-
-  for (auto index = first; index < end; ++index) {
-    const auto song = playlist_source_->song(index);
-    auto *const item = new SongItem(static_cast<int>(index), song, false, items_);
+void FavoritesPage::show_loaded_songs(const std::span<const SongInfo> songs) {
+  for (const auto &song : songs) {
+    auto *const item = new SongItem(static_cast<int>(song_items_.size()), song, false, items_);
     connect<&FavoritesPage::on_song_double_clicked>(item->doubleClicked);
     connect<&FavoritesPage::on_song_context_menu_requested>(item->contextMenuRequested);
     song_items_.push_back(item);
+    if (!song.album_mid.empty()) {
+      auto [it, inserted] = covers_.try_emplace(song.album_mid);
+      auto &cover = it->second;
+      cover.rows.push_back(item);
+      if (inserted) {
+        load_cover(song);
+      } else {
+        item->set_cover(cover.image);
+      }
+    }
     if (selected_item_ == nullptr && !current_song_mid_.empty() && song.mid == current_song_mid_) {
       selected_item_ = item;
       item->setSelected(true);
@@ -224,6 +256,56 @@ void FavoritesPage::show_loaded_songs(const std::size_t count) {
   }
 
   mark_layout_dirty();
+}
+
+void FavoritesPage::load_cover(const SongInfo &song, const bool retry) {
+  // QQ 音乐的 pmid 在专辑 mid 后附加图片版本号，缺少版本时改用不同尺寸的地址复核。
+  const bool versioned =
+    song.album_pmid.starts_with(song.album_mid) && song.album_pmid != song.album_mid;
+  const auto &id = versioned && !retry ? song.album_pmid : song.album_mid;
+  const auto url = qqmusic_api::album::get_album_cover(retry && !versioned ? 150 : 300, id);
+  thread_manager->addTask(
+    [this, lifetime = std::weak_ptr(lifetime_), album_mid = song.album_mid, url, retry] {
+      if (lifetime.expired()) return;
+      const auto data = curl::get(url, { { "Referer", "https://y.qq.com/" } });
+      if (lifetime.expired()) return;
+      auto image = data ? graphics::Image::from_encoded(*data) : nullptr;
+      const auto hash = image ? std::hash<std::string_view> {}(*data) : 0;
+      ui::dispatcher.post([this, lifetime, album_mid, retry, hash, image = std::move(image)] {
+        if (!lifetime.expired()) apply_cover(album_mid, image, hash, retry);
+      });
+    }
+  );
+}
+
+void FavoritesPage::apply_cover(
+  const std::string &album_mid,
+  const ImagePtr &image,
+  const std::size_t hash,
+  const bool retry
+) {
+  auto &cover = covers_.at(album_mid);
+  if (!retry) {
+    if (!image) {
+      load_cover(cover.rows.front()->info(), true);
+      return;
+    }
+    // 先返回的也可能是错图，两个专辑都复核一次。摘要只用于触发复核，不用作缓存键。
+    auto [owner, inserted] = cover_owners_.try_emplace(hash, album_mid);
+    if (!inserted) {
+      if (!owner->second.empty()) {
+        load_cover(covers_.at(owner->second).rows.front()->info(), true);
+        owner->second.clear();
+      }
+      load_cover(cover.rows.front()->info(), true);
+      return;
+    }
+  }
+  if (!image) return;
+  cover.image = image;
+  for (auto *const row : cover.rows) {
+    row->set_cover(image);
+  }
 }
 
 void FavoritesPage::on_song_double_clicked(const SongItem *item) {

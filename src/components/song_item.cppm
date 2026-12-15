@@ -7,7 +7,6 @@ import std;
 import yuri.ui;
 import yuri.core;
 import yuri.graphics;
-import qq_music_api;
 import models;
 
 using namespace yuri;
@@ -36,7 +35,6 @@ constexpr Color kSelectedBgColor = from_argb(118, 255, 255, 255);  // 选中背�
 constexpr Color kSongTitleColor = from_argb(255, 24, 31, 42);      // 歌曲标题
 
 // --- 布局常量 ---
-static constexpr int kCoverGetSize = 300;         // 封面请求尺寸
 static constexpr float kCoverSize = 50.0f;        // 封面尺寸
 static constexpr float kCoverRadius = 10.0f;      // 封面圆角
 static constexpr float kRowHeight = 68.0f;        // 行高
@@ -84,6 +82,12 @@ public:
    * 绘制自身
    */
   void paint(Canvas *canvas) override;
+
+  /**
+   * 显示当前歌曲的专辑封面。
+   * @param image 已解码的图片
+   */
+  void set_cover(ImagePtr image);
 
   /** 设置是否选中 */
   void setSelected(bool value);
@@ -140,27 +144,27 @@ private:
    */
   void setLikeT(float t) noexcept;
 
-  /** 异步加载专辑封面 */
-  void loadCoverImage();
-
-  /** 绘制专辑封面 */
-  bool drawCoverImage(Canvas *canvas) const;
+  /**
+   * 绘制专辑封面。
+   * @param canvas 目标画布
+   * @return 是否已有可显示的封面
+   */
+  bool draw_cover_image(Canvas *canvas) const;
 
   // --- 渲染节点 ---
-  RenderText index_text;                                      // 序号
-  RenderBackground cover_bg {};                               // 封面背景
-  RenderSvg cover_svg { "resources/svg/play.svg" };           // 封面 SVG
-  float cover_radius = kCoverRadius;                          // 封面圆角
-  RenderText title_text;                                      // 标题
-  RenderText artist_text;                                     // 歌手
-  RenderText album_text;                                      // 专辑名
-  RenderText duration_text;                                   // 时长
-  RenderBackground hover_bg {};                               // 行背景（覆盖整行）
-  float hover_radius = 12.0f;                                 // 行背景圆角
-  SongInfo info_;                                             // 歌曲信息
-  Color cover_color = kCoverColor;                            // 封面主色
-  ImagePtr cover_image;                                       // 专辑封面图片，只在 UI 线程读写
-  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的控件存活标记
+  RenderText index_text;                            // 序号
+  RenderBackground cover_bg {};                     // 封面背景
+  RenderSvg cover_svg { "resources/svg/play.svg" }; // 封面 SVG
+  float cover_radius = kCoverRadius;                // 封面圆角
+  RenderText title_text;                            // 标题
+  RenderText artist_text;                           // 歌手
+  RenderText album_text;                            // 专辑名
+  RenderText duration_text;                         // 时长
+  RenderBackground hover_bg {};                     // 行背景（覆盖整行）
+  float hover_radius = 12.0f;                       // 行背景圆角
+  SongInfo info_;                                   // 歌曲信息
+  Color cover_color = kCoverColor;                  // 封面主色
+  ImagePtr cover_image_;                            // 专辑封面图片，只在 UI 线程读写
 
   // --- 交互状态 ---
   bool is_playing = false; // 是否播放中
@@ -225,35 +229,16 @@ SongItem::SongItem(const int index, const SongInfo &info, const bool is_playing,
 
   // 固定高度
   set_fixed_height(kRowHeight);
-
-  // 加载歌曲图片
-  loadCoverImage();
 }
 
-void SongItem::loadCoverImage() {
-  if (info_.album_mid.empty()) {
-    return;
-  }
-
-  // 下载和解码在后台线程完成；控件只在 UI 线程访问，行已销毁时迟到的封面直接丢弃
-  const auto album_mid = info_.album_mid;
-  thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_), album_mid] {
-    const auto image_url = qqmusic_api::album::get_album_cover(kCoverGetSize, album_mid);
-    const auto image_data = curl::get(image_url);
-    if (!image_data || lifetime.expired()) return;
-    auto image = graphics::Image::from_encoded(*image_data);
-    ui::dispatcher.post([this, lifetime, image = std::move(image)]() mutable {
-      if (lifetime.expired()) {
-        return;
-      }
-      cover_image = std::move(image);
-      request_repaint();
-    });
-  });
+void SongItem::set_cover(ImagePtr image) {
+  if (cover_image_ == image) return;
+  cover_image_ = std::move(image);
+  request_repaint();
 }
 
-bool SongItem::drawCoverImage(Canvas *canvas) const {
-  if (!cover_image) {
+bool SongItem::draw_cover_image(Canvas *canvas) const {
+  if (!cover_image_) {
     return false;
   }
 
@@ -264,7 +249,7 @@ bool SongItem::drawCoverImage(Canvas *canvas) const {
 
   canvas->save();
   canvas->clip_rrect(RRect::make_rect_xy(cover_rect, radius, radius));
-  canvas->draw_image_rect(cover_image, cover_rect);
+  canvas->draw_image_rect(cover_image_, cover_rect);
   canvas->restore();
   return true;
 }
@@ -478,7 +463,7 @@ void SongItem::paint(Canvas *canvas) {
 
   cover_bg.draw(canvas);
 
-  if (!drawCoverImage(canvas)) {
+  if (!draw_cover_image(canvas)) {
     Paint coverShine;
     coverShine.set_color(from_argb(52, 255, 255, 255));
     constexpr float cover_x = kPadH + kIndexWidth + kGap;
