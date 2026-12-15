@@ -245,13 +245,3 @@ float pages::ProfileQr::stacked_height() const {
 Button &pages::ProfileQr::back_button() const {
   return *back_;
 }
-
-/**
- * 创建扫码面板的自定义节点。
- * @return 自定义节点
- */
-export ui::dsl::Custom Profile_qr() {
-  return ui::dsl::custom([](Widget &parent) {
-    return new pages::ProfileQr(&parent);
-  });
-}

@@ -69,23 +69,19 @@ public:
 
 private:
   /** 打开扫码面板并获取新的二维码。 */
-  void show_qr_panel() const;
+  void show_qr_panel();
 
   /** 刷新登录有效期并提示结果。 */
   void refresh_validity() const;
 
   /** 返回账号设置。 */
-  void show_account_panel() const;
+  void show_account_panel();
 
-  /** 按当前登录凭证更新有效期文案。 */
-  void update_validity() const;
+  /** 声明设置页的滚动内容。 */
+  dsl::BoxNode build();
 
-  CenteredColumn *content_;    // 页面的可滚动内容
-  Widget *account_;            // 账号资料行
-  ProfileQr *qr_;              // 扫码面板
-  ProfileValidity *validity_;  // 登录有效期行
-  StrongLabel *name_;          // 账号昵称
-  Button *login_button_;       // 扫码登录按钮
+  Property<bool> show_qr_;     // 当前是否显示扫码面板
+  ProfileQr *qr_ = nullptr;    // 首次扫码时创建并保留
   Button *performance_button_; // 打开性能监测窗口按钮
 };
 
@@ -100,8 +96,7 @@ private:
 dsl::BoxNode group(const std::string_view title, dsl::BoxNode rows) {
   const auto &colors = ui::theme::theme().colors;
   return dsl::VBox(Alignment::Top)
-    .spacing(style::kHeaderSpacing)
-    .children(
+    .spacing(style::kHeaderSpacing)(
       dsl::Label(title)
         .size(style::kHeaderSize)
         .color(colors.text_muted)
@@ -109,8 +104,7 @@ dsl::BoxNode group(const std::string_view title, dsl::BoxNode rows) {
       dsl::Border()
         .background(colors.card)
         .border(style::kCardEdge)
-        .radius(ui::theme::theme().metrics.radius_inset)
-        .children(std::move(rows))
+        .radius(ui::theme::theme().metrics.radius_inset)(std::move(rows))
     );
 }
 
@@ -155,138 +149,122 @@ void CenteredColumn::layout_children() {
   Widget::layout_children();
 }
 
-pages::SettingsPage::SettingsPage(Widget *parent) :
-  ScrollArea(parent), content_(new CenteredColumn(this)) {
+pages::SettingsPage::SettingsPage(Widget *parent) : ScrollArea(parent) {
+  set_padding(Insets(style::kPageInset, style::kPageTop));
+  auto *column = new CenteredColumn(this);
+  dsl::mount_into(*column, build());
+  bind(store::user_profile_store->logged_in, [this](const bool logged_in) {
+    if (logged_in) show_account_panel();
+  });
+}
+
+dsl::BoxNode pages::SettingsPage::build() {
   auto &profile = *store::user_profile_store;
   const auto &theme = ui::theme::theme();
   const auto &colors = theme.colors;
-  namespace dsl = ui::dsl;
-  set_padding(Insets(style::kPageInset, style::kPageTop));
-
-  // 内容列：页面标题在前，各分组从上到下排列
-  dsl::mount_into(
-    *content_,
-    dsl::VBox(Alignment::Top)
-      .spacing(style::kGroupSpacing)
-      .children(
-        dsl::custom([&colors](Widget &parent) {
-          auto *const title = new StrongLabel("设置", &parent);
-          title->set_font_size(style::kTitleSize);
-          title->set_color(colors.text_title);
-          return title;
-        }),
-        group(
-          "账号",
-          dsl::VBox(Alignment::Top)
-            .spacing(0.0f)
-            .children(
-              // 账号资料行：头像、昵称和状态，扫码登录固定在行尾
-              dsl::Border()
-                .padding(style::kRowInset, style::kRowPadding)
-                .children(
-                  dsl::HBox()
-                    .spacing(style::kRowSpacing)
-                    .ref(account_)
-                    .children(
-                      dsl::Avatar(style::kAvatarSize, 3.0f)
-                        .vcenter()
-                        .fallback("音")
-                        .colors(colors.avatar_ring, colors.avatar_surface, colors.text_muted)
-                        .image(profile.avatar_image),
-                      dsl::VBox(Alignment::Center)
-                        .spacing(style::kLineSpacing)
-                        .flex(1)
-                        .children(
-                          dsl::custom([&colors](Widget &parent) {
-                            auto *const name = new StrongLabel("未登录", &parent);
-                            name->set_font_size(style::kNameSize);
-                            name->set_color(colors.text_title);
-                            return name;
-                          }).ref(name_),
-                          dsl::Label("")
-                            .text(profile.status_text)
-                            .size(style::kBodySize)
-                            .color(colors.text_muted)
-                            .content_align(Alignment::CenterLeft)
-                        ),
-                      dsl::PrimaryButton("扫码登录")
-                        .ref(login_button_)
-                        .vcenter()
-                        .flex(0)
-                        .on_click<&SettingsPage::show_qr_panel>(this)
-                    )
-                ),
-              // 扫码面板与账号资料行共用同一张列表
-              Profile_qr().ref(qr_).hidden(),
-              profile_validity().ref(validity_)
-            )
+  auto account =
+    dsl::Border().padding(style::kRowInset, style::kRowPadding)(dsl::HBox(style::kRowSpacing)(
+      dsl::Avatar(style::kAvatarSize, 3.f)
+        .vcenter()
+        .fallback("音")
+        .colors(colors.avatar_ring, colors.avatar_surface, colors.text_muted)
+        .source(profile.avatar_image),
+      dsl::VBox(Alignment::Center)
+        .spacing(style::kLineSpacing)
+        .flex(1)(
+          dsl::Component<StrongLabel>("")
+            .property<&StrongLabel::set_text>(profile.nick_name)
+            .configure([](StrongLabel &name) {
+              name.set_font_size(style::kNameSize);
+              name.set_color(ui::theme::theme().colors.text_title);
+            }),
+          dsl::Label(profile.status_text)
+            .size(style::kBodySize)
+            .color(colors.text_muted)
+            .content_align(Alignment::CenterLeft)
         ),
-        group(
-          "开发者",
-          dsl::VBox(Alignment::Top)
-            .spacing(0.0f)
-            .children(
-              dsl::Border()
-                .padding(style::kRowInset, style::kRowPadding)
-                .children(
-                  dsl::HBox()
-                    .spacing(style::kRowSpacing)
-                    .children(
-                      dsl::custom([](Widget &p) {
-                        return new IconTile(kPerformanceIcon, style::kTileColor, &p);
-                      }).vcenter(),
-                      dsl::VBox(Alignment::Center)
-                        .spacing(style::kLineSpacing)
-                        .flex(1)
-                        .children(
-                          dsl::Label("渲染性能监测")
-                            .size(style::kRowTitleSize)
-                            .color(colors.text_title)
-                            .content_align(Alignment::CenterLeft),
-                          dsl::Label("实时查看各窗口的帧率、帧耗时和 CPU、GPU 占用")
-                            .size(style::kBodySize)
-                            .color(colors.text_muted)
-                            .content_align(Alignment::CenterLeft)
-                        ),
-                      dsl::Button("打开窗口").ref(performance_button_).vcenter().flex(0)
-                    )
-                )
-            )
-        )
-      )
-  );
+      dsl::Component<Button>("扫码登录")
+        .visible(!profile.logged_in)
+        .vcenter()
+        .flex(0)
+        .configure([](Button &button) {
+          button.set_variant(ButtonVariant::Primary);
+          style_accessory_button(button, ui::theme::theme(), true);
+        })
+        .on<&Button::clicked>([this] {
+          show_qr_panel();
+        })
+    ));
 
-  // 行尾按钮统一为紧凑尺寸，只有扫码登录使用主操作样式
-  style_accessory_button(*login_button_, theme, true);
-  style_accessory_button(validity_->refresh_button(), theme, false);
-  style_accessory_button(*performance_button_, theme, false);
-  style_accessory_button(qr_->back_button(), theme, false);
-
-  connect<&SettingsPage::show_account_panel>(qr_->back_button().clicked);
-  connect<&SettingsPage::refresh_validity>(validity_->refresh_button().clicked);
-  bind(profile.nick_name, [this](const std::string &nick_name) {
-    name_->set_text(nick_name);
-  });
-
-  bind(profile.logged_in, [this](const bool logged_in) {
-    login_button_->set_visible(!logged_in);
-    validity_->set_visible(logged_in);
-    if (logged_in) {
-      update_validity();
+  auto qr = dsl::Component<ProfileQr>().ref(qr_).configure([this](ProfileQr &panel) {
+    style_accessory_button(panel.back_button(), ui::theme::theme(), false);
+    panel.connect(panel.back_button().clicked, [this] {
       show_account_panel();
-    }
+    });
   });
 
-  connect(profile.user_changed, [this](const User &) {
-    update_validity();
+  auto validity = dsl::Component<ProfileValidity>().configure([this](ProfileValidity &row) {
+    style_accessory_button(row.refresh_button(), ui::theme::theme(), false);
+    row.connect(row.refresh_button().clicked, [this] {
+      refresh_validity();
+    });
+    row.set_remaining_text(format_remaining_time(qqmusic_session->expires_in()));
+    row.connect(store::user_profile_store->user_changed, [&row](const User &) {
+      row.set_remaining_text(format_remaining_time(qqmusic_session->expires_in()));
+    });
   });
+
+  return dsl::VBox(Alignment::Top)
+    .spacing(style::kGroupSpacing)(
+      dsl::Component<StrongLabel>("设置").configure([](StrongLabel &title) {
+        title.set_font_size(style::kTitleSize);
+        title.set_color(ui::theme::theme().colors.text_title);
+      }),
+      group(
+        "账号",
+        dsl::VBox(Alignment::Top)(
+          dsl::Switch(show_qr_).keep_alive()(
+            dsl::Case(false, std::move(account)), dsl::Case(true, std::move(qr))
+          ),
+          dsl::When(profile.logged_in).then(std::move(validity))
+        )
+      ),
+      group(
+        "开发者",
+        dsl::VBox(Alignment::Top)
+          .spacing(0.0f)(dsl::Border().padding(style::kRowInset, style::kRowPadding)(
+            dsl::HBox().spacing(style::kRowSpacing)(
+              dsl::Component<IconTile>(kPerformanceIcon, style::kTileColor).vcenter(),
+              dsl::VBox(Alignment::Center)
+                .spacing(style::kLineSpacing)
+                .flex(1)(
+                  dsl::Label("渲染性能监测")
+                    .size(style::kRowTitleSize)
+                    .color(colors.text_title)
+                    .content_align(Alignment::CenterLeft),
+                  dsl::Label("实时查看各窗口的帧率、帧耗时和 CPU、GPU 占用")
+                    .size(style::kBodySize)
+                    .color(colors.text_muted)
+                    .content_align(Alignment::CenterLeft)
+                ),
+              dsl::Component<Button>("打开窗口")
+                .ref(performance_button_)
+                .vcenter()
+                .flex(0)
+                .configure([](Button &button) {
+                  style_accessory_button(button, ui::theme::theme(), false);
+                })
+            )
+          ))
+      )
+    );
 }
 
 void pages::SettingsPage::layout_children() {
   // 扫码面板的高度取决于排列方式，要先于滚动区域的内容测量确定下来
   const auto column =
     std::min(style::kColumnWidth, std::max(0.0f, width() - 2.0f * style::kPageInset));
-  qr_->set_stacked(column < style::kQrInlineWidth);
+  if (qr_) qr_->set_stacked(column < style::kQrInlineWidth);
   ScrollArea::layout_children();
 }
 
@@ -299,9 +277,8 @@ void pages::SettingsPage::render(Canvas *canvas) {
   ScrollArea::render(canvas);
 }
 
-void pages::SettingsPage::show_qr_panel() const {
-  account_->set_visible(false);
-  qr_->set_visible(true);
+void pages::SettingsPage::show_qr_panel() {
+  show_qr_ = true;
   qr_->start_login();
 }
 
@@ -325,11 +302,6 @@ void pages::SettingsPage::refresh_validity() const {
   });
 }
 
-void pages::SettingsPage::show_account_panel() const {
-  qr_->set_visible(false);
-  account_->set_visible(true);
-}
-
-void pages::SettingsPage::update_validity() const {
-  validity_->set_remaining_text(format_remaining_time(qqmusic_session->expires_in()));
+void pages::SettingsPage::show_account_panel() {
+  show_qr_ = false;
 }
