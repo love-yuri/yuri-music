@@ -1,48 +1,51 @@
-//
-// Created by yuri on 2026/12/10.
-//
+module;
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 export module lyrics_window;
 
 import std;
+import components;
 import models;
 import player;
 import qq_music_api;
 import yuri.core;
 import yuri.graphics;
+import yuri.platform;
 import yuri.ui;
+import :text;
 
 using namespace yuri;
-
 using namespace graphics;
 using namespace ui;
 using namespace ui::layout;
 using namespace ui::render;
-using namespace ui::components;
+using controls::player_bar::TransportButton;
+using controls::player_bar::TransportIcon;
+using qqmusic_api::song::LrcLine;
 
-constexpr std::string_view kWindowTitle = "桌面歌词";  // 窗口标题
-constexpr std::string_view kIdleText = "桌面歌词";     // 尚未播放时显示的占位文字
-constexpr std::string_view kEllipsis = "…";            // 文字放不下时的省略号
-constexpr std::string_view kMenuLarger = "字号增大";   // 菜单项：增大字号
-constexpr std::string_view kMenuSmaller = "字号减小";  // 菜单项：减小字号
-constexpr std::string_view kMenuHide = "隐藏桌面歌词"; // 菜单项：隐藏桌面歌词
-constexpr float kHorizontalPadding = 28.0f;            // 歌词与面板左右边缘的间距
-constexpr float kVerticalPadding = 16.0f;              // 歌词与面板上下边缘的间距
-constexpr float kCharsPerLine = 14.0f;    // 默认字号下一行的宽度（按字号计），决定窗口宽度
-constexpr float kMinHeight = 136.0f;      // 窗口最小高度，保证右键菜单完整显示
-constexpr float kDefaultFontSize = 40.0f; // 歌词默认字号
-constexpr float kMinFontSize = 24.0f;     // 歌词最小字号
-constexpr float kMaxFontSize = 72.0f;     // 歌词最大字号
-constexpr float kFontSizeStep = 2.0f;     // 每次调整的字号变化量
-constexpr float kShrinkLimit = 0.5f;      // 文字过长时字号最多缩小的比例
-constexpr float kFitTolerance = 0.5f;     // 缩放后宽度与可用宽度相差不到这个值（像素）时视为放得下
-constexpr float kOutlineWidth = 4.0f;     // 歌词描边宽度
-constexpr float kRadius = 18.0f;          // 面板圆角
-constexpr std::uint64_t kSyncIntervalMs = 50;                // 播放时同步歌词的间隔，单位为毫秒
-constexpr Color kTextFill = colors::white;                   // 歌词填充颜色
-constexpr Color kOutline = from_argb(200, 22, 26, 34);       // 歌词描边颜色
-constexpr Color kBaseFill = from_argb(1, 0, 0, 0);           // 平时几乎透明的面板底色
-constexpr Color kHoverFill = from_argb(46, 20, 26, 36);      // 悬浮时的面板底色
-constexpr Color kHoverBorder = from_argb(64, 255, 255, 255); // 悬浮时的面板边框颜色
+constexpr std::string_view kWindowTitle = "桌面歌词";  // 窗口标题和空闲时的占位文字
+constexpr float kInset = 8.f;                          // 按钮和边框的间距
+constexpr float kButtonSize = 42.f;                    // 切歌按钮点击区域
+constexpr float kSideSpace = kButtonSize + 2 * kInset; // 两侧各自预留的操作空间
+constexpr float kMinWidth = 168.f;                     // 保证右键菜单完整显示
+constexpr float kMinHeight = 172.f;                    // 四项右键菜单及上下留白
+constexpr float kDefaultFontSize = 40.f;               // 默认字号
+constexpr float kMinFontSize = 24.f;                   // 最小字号
+constexpr float kMaxFontSize = 72.f;                   // 最大字号
+constexpr float kFontSizeStep = 2.f;                   // 字号调整步长
+constexpr float kFitFloor = 14.f;                      // 极窄区域折行后仍过高时的最小显示字号
+constexpr float kDragThreshold = 4.f;                  // 区分点击和拖动的位移阈值
+constexpr float kRadius = 18.f;                        // 悬停面板圆角
+constexpr Color kHoverFill = 0xff141a24;               // 悬停面板底色
+constexpr Color kHoverBorder = 0x40ffffff;             // 悬停面板边线
+constexpr std::uint64_t kSyncIntervalMs = 16;          // 播放时的进度采样间隔
+constexpr std::uint64_t kPausedIntervalMs = 100;       // 暂停时仅检查是否发生跳转
+constexpr std::uint32_t kCanvasWidth = 1120;           // 合成器管理位置时为左右展开预留的宽度
 constexpr WindowHints kWindowHints {
   .decorated = false,
   .resizable = false,
@@ -52,212 +55,114 @@ constexpr WindowHints kWindowHints {
   .tool_window = true,
 }; // 桌面歌词窗口的原生样式
 
-/**
- * 创建用于歌词的字体，关闭字形微调并启用亚像素定位，保证描边和缩放后的边缘平滑。
- * @param size 字号
- * @return 歌词字体
- */
-Font make_lyric_font(float size) {
-  Font font = font::bold_font();
-  font.set_size(size);
-  font.set_hinting(false);
-  font.set_subpixel(true);
-  return font;
-}
-
-/**
- * 测量单行文字的宽度。
- * @param font 用于测量的字体
- * @param text 文字
- * @return 文字宽度
- */
-float text_width(const Font &font, const std::string_view text) {
-  return font.measure_text(text);
-}
-
-/**
- * 返回一行文字的高度，不含行距。
- * @param font 字体
- * @return 行高
- */
-float line_height(const Font &font) {
-  const auto metrics = font.metrics();
-  return metrics.ascent + metrics.descent;
-}
-
-/**
- * 返回文字不超过可用宽度时的字号，过长时等比缩小。
- * @param base 基准字号
- * @param text 文字
- * @param available_width 可用宽度
- * @return 适配后的字号
- */
-float fitted_font_size(const float base, const std::string_view text, const float available_width) {
-  const auto width = text_width(make_lyric_font(base), text);
-  if (width <= available_width || width <= 0.0f) {
-    return base;
-  }
-  return std::max(base * kShrinkLimit, base * available_width / width);
-}
-
-/**
- * 返回不超过可用宽度的文字，放不下时截断并以省略号结尾。
- * @param font 用于测量的字体
- * @param text 文字
- * @param available_width 可用宽度
- * @return 实际绘制的文字
- */
-std::string
-elided_text(const Font &font, const std::string_view text, const float available_width) {
-  const auto ellipsis_width = text_width(font, kEllipsis);
-  if (ellipsis_width > available_width) {
-    return {};
-  }
-
-  // 记录每个 UTF-8 字符的起始字节，保证不会截断在字符中间
-  std::vector<std::size_t> starts;
-  for (std::size_t index = 0; index < text.size(); ++index) {
-    if ((static_cast<unsigned char>(text[index]) & 0xC0) != 0x80) {
-      starts.push_back(index);
-    }
-  }
-
-  // 二分查找带上省略号后仍能放下的最多字符数，空文字一定放得下
-  const auto fits = [&](const std::size_t count) {
-    const auto end = count < starts.size() ? starts[count] : text.size();
-    return text_width(font, text.substr(0, end)) + ellipsis_width <= available_width;
-  };
-  std::size_t low = 0;
-  std::size_t high = starts.size();
-  while (low < high) {
-    const auto mid = (low + high + 1) / 2;
-    if (fits(mid)) {
-      low = mid;
-    } else {
-      high = mid - 1;
-    }
-  }
-  const auto end = low < starts.size() ? starts[low] : text.size();
-  return std::format("{}{}", text.substr(0, end), kEllipsis);
-}
-
-/**
- * 绘制带描边的单行文字。
- * @param canvas 目标画布
- * @param font 字体
- * @param text 文字
- * @param x 绘制原点横坐标
- * @param baseline 基线纵坐标
- * @param fill 填充颜色
- * @param outline_width 描边宽度
- */
-void draw_outlined_text(
-  Canvas *canvas,
-  const Font &font,
-  const std::string_view text,
-  const float x,
-  const float baseline,
-  const Color fill,
-  const float outline_width
-) {
-  if (text.empty()) {
-    return;
-  }
-  const auto blob = TextBlob::make(text, font);
-  if (!blob) {
-    return;
-  }
-
-  // 先画深色描边再画填充，文字在任何桌面背景上都能读清
-  const Paint stroke = PaintDesc {
-    .color = kOutline,
-    .stroke_width = outline_width,
-    .style = PaintStyle::Stroke,
-  };
-  canvas->draw_text_blob(blob, x, baseline, stroke);
-  canvas->draw_text_blob(blob, x, baseline, PaintDesc { .color = fill });
-}
-
-/** 绘制当前这一行歌词的歌词视图，同时处理面板上的全部鼠标操作。 */
-class LyricsView final : public MouseWidget {
+/** 歌词悬停面板，首次进入需要命中字形，展开后允许穿过留白操作按钮。 */
+class LyricsPanel final : public MouseWidget {
 public:
   /**
-   * 创建歌词视图。
-   * @param parent 父控件
+   * 挂载歌词和两侧的播放控制。
+   * @param parent 窗口内容容器
    */
-  explicit LyricsView(Widget *parent);
+  explicit LyricsPanel(Widget *parent);
 
   /**
-   * 更新当前显示的歌词。
-   * @param text 当前这一行歌词
-   * @return 歌词是否发生变化
+   * 排版当前歌词并更新面板尺寸。
+   * @param text 整句歌词
+   * @param size 歌词字号
+   * @param available 以当前中心为基准的可用区域
    */
-  bool set_text(std::string_view text);
+  Size typeset(std::string_view text, float size, Size available);
 
   /**
-   * 调整歌词字号，并限制在允许范围内。
-   * @param delta 字号变化量
+   * 同步当前歌词的已唱比例。
+   * @param progress 已唱比例
    */
-  void adjust_font_size(float delta);
+  void set_progress(const float progress) const {
+    text_->set_progress(progress);
+  }
 
   /**
-   * 计算完整显示当前字号的一行歌词所需的窗口尺寸。
-   * @return 所需尺寸
-   */
-  [[nodiscard]] Size required_size() const;
-
-  /**
-   * 悬浮时先绘制面板，再绘制居中的当前这一行歌词。
+   * 绘制悬停底板和细边框。
    * @param canvas 目标画布
    */
   void paint(Canvas *canvas) override;
 
-  Signal<> drag_requested;           // 在面板上按下左键，请求开始拖动窗口
-  Signal<> menu_requested;           // 在面板上按下右键，请求弹出菜单
-  Signal<float> font_size_requested; // 滚动滚轮，参数为带符号的字号变化量
+  Signal<> drag_requested;           // 左键拖动
+  Signal<> doubleClicked;            // DSL 双击操作
+  Signal<float> font_size_requested; // 滚轮调整字号
 
 protected:
   /**
-   * 按下左键请求拖动窗口，按下右键请求弹出菜单。
-   * @param button 按下的按键
-   * @param x 本控件坐标系下的横坐标
-   * @param y 本控件坐标系下的纵坐标
-   * @return 左键或右键按下时为真
+   * 指针进入时检查是否落在笔画上。
+   * @param x 横坐标
+   * @param y 纵坐标
+   */
+  void on_mouse_enter(float x, float y) override;
+
+  /**
+   * 离开面板后隐藏操作。
+   * @param x 横坐标
+   * @param y 纵坐标
+   */
+  void on_mouse_leave(float x, float y) override;
+
+  /**
+   * 检查笔画命中或开始拖动。
+   * @param x 横坐标
+   * @param y 纵坐标
+   */
+  bool on_mouse_move(float x, float y) override;
+
+  /**
+   * 记录拖动起点。
+   * @param button 鼠标按键
+   * @param x 横坐标
+   * @param y 纵坐标
    */
   bool on_mouse_press(MouseButton button, float x, float y) override;
 
   /**
-   * 滚动滚轮调整字号，正值调大字号。
-   * @param delta_x 横向滚动量
-   * @param delta_y 纵向滚动量
-   * @return 纵向滚动量不为零时为真
+   * 仅对没有发生拖动的点击识别双击。
+   * @param button 鼠标按键
+   * @param x 横坐标
+   * @param y 纵坐标
+   */
+  bool on_mouse_release(MouseButton button, float x, float y) override;
+
+  /**
+   * 调整歌词字号。
+   * @param delta_x 水平滚动量
+   * @param delta_y 垂直滚动量
    */
   bool on_mouse_wheel(float delta_x, float delta_y) override;
 
 private:
-  std::string text_;                   // 当前这一行歌词
-  float font_size_ = kDefaultFontSize; // 歌词字号
+  LyricsText *text_ = nullptr;                          // 居中的歌词正文
+  Property<bool> revealed_;                             // 文字和按钮共用的悬停状态
+  Point press_;                                         // 左键按下的位置
+  Point last_click_;                                    // 上次单击的位置
+  std::chrono::steady_clock::time_point clicked_at_ {}; // 上次单击时刻
 };
 
-/** 透明置顶的桌面歌词窗口，随播放显示当前这一行歌词，尺寸只随字号变化。 */
+/** 透明置顶的桌面歌词窗口。 */
 export class LyricsWindow final : public Window {
 public:
-  /** 创建桌面歌词窗口，窗口初始隐藏，位置由合成器或系统决定。 */
+  /** 创建初始隐藏的桌面歌词窗口。 */
   LyricsWindow();
 
   /** 停止进度同步任务。 */
   ~LyricsWindow() override;
 
-  /** 窗口尺寸变化后让歌词视图填满窗口。 */
-  void on_resize(std::uint32_t width, std::uint32_t height) override;
-
-  Signal<bool> visibility_changed; // 桌面歌词显示状态变化事件
+  /** 切换桌面歌词的显示状态，返回切换后是否可见。 */
+  bool toggle();
 
   /**
-   * 切换桌面歌词的显示状态。
-   * @return 切换后是否显示
+   * 窗口获得焦点后支持键盘控制播放。
+   * @param key 按键
+   * @param modifiers 修饰键
    */
-  bool toggle();
+  void on_key_release(platform::Key key, platform::Modifiers modifiers) override;
+
+  Signal<bool> visibility_changed; // 显示状态变化事件
 
 private:
   /**
@@ -287,152 +192,210 @@ private:
   /** 停止进度同步任务，已交给线程池的最后一次触发由存活标记挡下。 */
   void stop_ticker();
 
-  /** 字号变化后按字号调整窗口尺寸。 */
-  void resize_for_font() const;
+  /** 按照当前窗口中心和可用桌面宽度排版。 */
+  void update_layout();
 
   /**
-   * 调整歌词字号并相应调整窗口尺寸。
+   * 调整歌词字号并重新排版。
    * @param delta 带符号的字号变化量
    */
   void change_font_size(float delta);
 
-  /**
-   * 处理右键菜单点击。
-   * @param index 菜单项索引
-   */
-  void on_menu_clicked(std::size_t index);
-
-  LyricsView *view_;                              // 歌词视图
-  ContextMenu *menu_;                             // 窗口覆盖层上的右键菜单
-  std::optional<std::uint32_t> ticker_;           // 播放时同步歌词的定时任务
-  std::vector<qqmusic_api::song::LrcLine> lines_; // 当前歌曲按时间排序的歌词
-  std::string song_text_;                         // 歌曲标题与歌手，没有歌词时显示
-  std::uint64_t request_id_ = 0;                  // 歌词请求序号，用于丢弃切歌后迟到的结果
+  LyricsPanel *panel_ = nullptr;        // 歌词和悬停操作
+  float font_size_ = kDefaultFontSize;  // 用户选择的字号
+  std::string text_;                    // 当前显示的整句歌词或歌曲信息
+  std::optional<std::uint32_t> ticker_; // 播放时同步歌词的定时任务
+  std::vector<LrcLine> lines_;          // 当前歌曲按时间排序的歌词
+  std::string song_text_;               // 歌曲标题与歌手，没有歌词时显示
+  std::uint64_t request_id_ = 0;        // 歌词请求序号，用于丢弃切歌后迟到的结果
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的窗口存活标记
   bool shown_ = false;                                        // 桌面歌词是否显示
 };
 
-LyricsView::LyricsView(Widget *parent) : MouseWidget(parent) {
-  // 悬停面板时的指针形状，离开面板后自动恢复
-  set_cursor(CursorShape::Move);
+/**
+ * 生成与播放栏共用的切歌按钮。
+ * @param icon 上一首或下一首
+ * @param revealed 面板是否展开
+ */
+dsl::ComponentNode<TransportButton>
+skip_button(const TransportIcon icon, const Property<bool> &revealed) {
+  const bool previous = icon == TransportIcon::Previous;
+  return dsl::Component<TransportButton>(icon, false)
+    .fixed_size(kButtonSize, kButtonSize)
+    .visible(revealed)
+    .configure([](TransportButton &button) {
+      button.set_icon_color(colors::white);
+      button.set_cursor(CursorShape::Hand);
+    })
+    .on<&TransportButton::clicked>([previous] {
+      auto &playlist = player::playlist_player();
+      if (previous)
+        playlist.previous();
+      else
+        playlist.next();
+    });
 }
 
-bool LyricsView::set_text(const std::string_view text) {
-  if (text_ == text) {
-    return false;
+LyricsPanel::LyricsPanel(Widget *parent) : MouseWidget(parent) {
+  dsl::HBox()
+    .padding(Insets(kInset, 0.f))
+    .spacing(kInset)(
+      skip_button(TransportIcon::Previous, revealed_),
+      dsl::Component<LyricsText>().ref(text_).flex(1.f),
+      skip_button(TransportIcon::Next, revealed_)
+    )
+    .mount(this);
+}
+
+Size LyricsPanel::typeset(const std::string_view text, const float size, const Size available) {
+  constexpr float kVerticalPadding = 20.f; // 正文上下留白总和
+  const float max_width = available.width - 2 * kSideSpace;
+  const float max_height = available.height - kVerticalPadding;
+  auto display_size = std::min(size, max_width);
+  auto body = text_->typeset(text, display_size, max_width);
+  // 窗口拖到屏幕边缘后可用高度可能很小。只缩放这一句，不改变用户选择的字号。
+  while (body.height > max_height && display_size > kFitFloor) {
+    display_size =
+      std::max(kFitFloor, std::floor(display_size * std::sqrt(max_height / body.height)));
+    body = text_->typeset(text, display_size, max_width);
   }
-  text_ = text;
-  return true;
+  const auto width = std::max(kMinWidth, std::ceil(body.width + 2 * kSideSpace));
+  const auto height = std::max(kButtonSize + 2 * kInset, std::ceil(body.height + kVerticalPadding));
+  set_fixed_size(width, height);
+  return Size::make(width, height);
 }
 
-void LyricsView::adjust_font_size(const float delta) {
-  const auto next = std::clamp(font_size_ + delta, kMinFontSize, kMaxFontSize);
-  if (next == font_size_) return;
-  font_size_ = next;
-  request_repaint();
-}
-
-Size LyricsView::required_size() const {
-  return Size::make(
-    kHorizontalPadding * 2.0f + font_size_ * kCharsPerLine,
-    std::max(kMinHeight, kVerticalPadding * 2.0f + line_height(make_lyric_font(font_size_)))
-  );
-}
-
-void LyricsView::paint(Canvas *canvas) {
-  const auto base = make_lyric_font(font_size_);
-  const auto font = make_lyric_font(
-    fitted_font_size(font_size_, text_, std::max(0.0f, width() - kHorizontalPadding * 2.0f - 2.0f))
-  );
-
-  // 面板贴着歌词这一行上下居中，窗口其余区域完全透明
-  const auto band = std::min(height(), kVerticalPadding * 2.0f + line_height(base));
-  const auto panel = Rect::make_xywh(1.0f, (height() - band) * 0.5f, width() - 2.0f, band - 2.0f);
-  // 几乎透明的底色勾出面板的轮廓
+void LyricsPanel::paint(Canvas *canvas) {
+  if (!revealed_.get()) return;
+  const auto panel = local_bounds().make_inset(0.5f, 0.5f);
+  canvas->draw_round_rect(panel, kRadius, kRadius, PaintDesc { .color = kHoverFill });
   canvas->draw_round_rect(
-    panel, kRadius, kRadius, PaintDesc { .color = is_hovered() ? kHoverFill : kBaseFill }
+    panel,
+    kRadius,
+    kRadius,
+    PaintDesc { .color = kHoverBorder, .stroke_width = 1.f, .style = PaintStyle::Stroke }
   );
-  if (is_hovered()) {
-    // 悬浮时显示边框，提示歌词可以拖动
-    canvas->draw_round_rect(
-      panel.make_inset(0.5f, 0.5f),
-      kRadius,
-      kRadius,
-      PaintDesc { .color = kHoverBorder, .stroke_width = 1.0f, .style = PaintStyle::Stroke }
-    );
-  }
-
-  // 文字过长时等比缩小，缩到下限仍放不下时以省略号结尾。
-  // 缩放后的宽度与可用宽度只差测量误差时不算放不下，否则会白白丢掉最后一个字
-  const auto available_width = std::max(0.0f, panel.width() - kHorizontalPadding * 2.0f);
-  const auto text = text_width(font, text_) > available_width + kFitTolerance ?
-                      elided_text(font, text_, available_width) :
-                      std::string(text_);
-  // 文字在面板内水平居中，缩小后的文字在这一行里垂直居中
-  const auto x = panel.left + (panel.width() - text_width(font, text)) * 0.5f;
-  const auto baseline = panel.top + (band - line_height(font)) * 0.5f + font.metrics().ascent;
-  draw_outlined_text(canvas, font, text, x, baseline, kTextFill, kOutlineWidth);
 }
 
-bool LyricsView::on_mouse_press(const MouseButton button, const float, const float) {
-  // 菜单是窗口的覆盖层，点在菜单上的按下不会到达这里
-  if (button == MouseButton::Left) {
-    drag_requested.emit();
-    return true;
+void LyricsPanel::on_mouse_enter(const float x, const float y) {
+  if (!revealed_.get() && text_->hits_ink(x - text_->x(), y - text_->y())) {
+    revealed_.set(true);
+    set_cursor(CursorShape::Move);
   }
-  if (button == MouseButton::Right) {
-    menu_requested.emit();
+}
+
+void LyricsPanel::on_mouse_leave(const float, const float) {
+  clicked_at_ = {};
+  revealed_.set(false);
+  set_cursor(std::nullopt);
+}
+
+bool LyricsPanel::on_mouse_move(const float x, const float y) {
+  on_mouse_enter(x, y);
+  if (is_pressed() && std::hypot(x - press_.x, y - press_.y) >= kDragThreshold) {
+    clicked_at_ = {};
+    drag_requested.emit();
     return true;
   }
   return false;
 }
 
-bool LyricsView::on_mouse_wheel(const float, const float delta_y) {
-  if (delta_y == 0.0f) {
-    return false;
+bool LyricsPanel::on_mouse_press(const MouseButton button, const float x, const float y) {
+  if (button != MouseButton::Left) return false;
+  press_ = Point::make(x, y);
+  return true;
+}
+
+bool LyricsPanel::on_mouse_release(const MouseButton button, const float x, const float y) {
+  if (button != MouseButton::Left || !is_hovered()) return false;
+#ifdef _WIN32
+  const auto interval = std::chrono::milliseconds(GetDoubleClickTime());
+#else
+  constexpr auto interval = std::chrono::milliseconds(400);
+#endif
+  const auto now = std::chrono::steady_clock::now();
+  if (
+    now - clicked_at_ <= interval
+    && std::hypot(x - last_click_.x, y - last_click_.y) < kDragThreshold
+  ) {
+    clicked_at_ = {};
+    doubleClicked.emit();
+  } else {
+    clicked_at_ = now;
+    last_click_ = Point::make(x, y);
   }
+  return true;
+}
+
+bool LyricsPanel::on_mouse_wheel(const float, const float delta_y) {
+  if (delta_y == 0.f) return false;
   font_size_requested.emit(std::copysign(kFontSizeStep, delta_y));
   return true;
 }
 
 LyricsWindow::LyricsWindow() :
-  Window(
-    static_cast<std::uint32_t>(kHorizontalPadding * 2.0f + kDefaultFontSize * kCharsPerLine),
-    static_cast<std::uint32_t>(kMinHeight),
-    kWindowTitle,
-    kWindowHints
-  ),
-  view_(new LyricsView(&content())),
-  menu_(new ContextMenu(
-    { ContextMenuItem(std::string(kMenuLarger)),
-      ContextMenuItem(std::string(kMenuSmaller)),
-      ContextMenuItem(std::string(kMenuHide)) },
-    &content()
-  )) {
-  connect<&Window::begin_move>(view_->drag_requested);
-  connect<&ContextMenu::popup_at_cursor>(view_->menu_requested, menu_);
-  connect<&LyricsWindow::change_font_size>(view_->font_size_requested);
-  connect<&LyricsWindow::on_menu_clicked>(menu_->item_clicked);
+  Window(kCanvasWidth, static_cast<std::uint32_t>(kMinHeight), kWindowTitle, kWindowHints) {
+  dsl::VBox(Alignment::Center)(
+    dsl::Component<LyricsPanel>()
+      .ref(panel_)
+      .align(Alignment::Center)
+      .on_double_click([] {
+        player::bass24_player().toggle();
+      })
+      .on<&LyricsPanel::drag_requested>([this] {
+        begin_move();
+#ifdef _WIN32
+        // 系统移动循环返回时，按拖动后的显示器和剩余空间重新排版。
+        update_layout();
+#endif
+      })
+      .on<&LyricsPanel::font_size_requested>([this](const float delta) {
+        change_font_size(delta);
+      })
+      .context_menu(
+        dsl::Menu(
+          dsl::MenuItem("字号增大").on_click([this] {
+            change_font_size(kFontSizeStep);
+          }),
+          dsl::MenuItem("字号减小").on_click([this] {
+            change_font_size(-kFontSizeStep);
+          }),
+          dsl::MenuItem("隐藏桌面歌词").on_click([this] {
+            toggle();
+          }),
+          dsl::MenuItem("关闭桌面歌词").on_click([this] {
+            close();
+          })
+        )
+      )
+  ).mount(&content());
+
   auto &audio = player::bass24_player();
+  connect(closed, [this] {
+    stop_ticker();
+    lifetime_.reset();
+    shown_ = false;
+    visibility_changed.emit(false);
+  });
   connect<&LyricsWindow::on_song_changed>(audio.song_changed);
   connect<&LyricsWindow::on_state_changed>(audio.state_changed);
-
-  resize_for_font();
-  on_resize(content_width(), content_height());
-
-  if (const auto song = player::bass24_player().current_song()) {
+  if (const auto song = audio.current_song())
     on_song_changed(song);
-  }
+  else
+    sync_position();
 }
 
 LyricsWindow::~LyricsWindow() {
   stop_ticker();
 }
 
-void LyricsWindow::on_resize(const std::uint32_t width, const std::uint32_t height) {
-  Window::on_resize(width, height);
-  // 歌词视图填满窗口，右键菜单作为覆盖层自行定位
-  view_->set_geometry(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
+void LyricsWindow::on_key_release(const platform::Key key, const platform::Modifiers modifiers) {
+  switch (key) {
+    case platform::Key::Space: player::bass24_player().toggle(); break;
+    case platform::Key::Left: player::playlist_player().previous(); break;
+    case platform::Key::Right: player::playlist_player().next(); break;
+    default: Window::on_key_release(key, modifiers);
+  }
 }
 
 bool LyricsWindow::toggle() {
@@ -459,6 +422,7 @@ void LyricsWindow::on_song_changed(const std::shared_ptr<const SongInfo> &song) 
 
 void LyricsWindow::on_state_changed(const player::PlaybackState) {
   sync_position();
+  stop_ticker();
   sync_ticker();
 }
 
@@ -466,7 +430,7 @@ void LyricsWindow::load_lyrics(const SongInfo &song) {
   lines_.clear();
   const auto request = ++request_id_;
   thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_), mid = song.mid, request] {
-    std::vector<qqmusic_api::song::LrcLine> lines;
+    std::vector<LrcLine> lines;
     try {
       lines = qqmusic_api::song::parse_lrc(qqmusic_api::song::get_song_lyrics(mid));
     } catch (const std::exception &error) {
@@ -484,17 +448,36 @@ void LyricsWindow::load_lyrics(const SongInfo &song) {
 }
 
 void LyricsWindow::sync_position() {
+  if (should_close()) return;
   auto &audio = player::bass24_player();
-  const auto position_ms = static_cast<std::int64_t>(audio.position() * 1000.0);
-  auto text = qqmusic_api::song::line_at(lines_, position_ms);
-  // 前奏、间奏和没有歌词时显示歌曲信息，尚未播放时显示占位文字
-  if (text.empty()) {
-    text = song_text_.empty() ? kIdleText : std::string_view(song_text_);
+  const auto position = static_cast<std::int64_t>(audio.position() * 1000.0);
+  auto end_line = std::ranges::upper_bound(lines_, position, {}, &LrcLine::time_ms);
+  // 空时间标签标记上一句的结束。保留结束时间用于填色，间隙内继续显示已唱完的歌词。
+  while (end_line != lines_.begin() && std::prev(end_line)->text.empty()) {
+    --end_line;
   }
-  // 歌词没变就不重绘，定时器只负责在换行时刷新
-  if (view_->set_text(text)) {
-    request_redraw();
+  std::string_view text = song_text_.empty() ? kWindowTitle : std::string_view(song_text_);
+  float progress = 0;
+  if (end_line != lines_.begin()) {
+    const auto &line = *std::prev(end_line);
+    text = line.text;
+    // 普通 LRC 只有行时间，末句用歌曲结束时间收尾，重复时间戳取最后一行。
+    const auto end = end_line != lines_.end() ?
+                       end_line->time_ms :
+                       static_cast<std::int64_t>(audio.duration() * 1000.0);
+    if (end > line.time_ms) {
+      progress = std::clamp(
+        static_cast<float>(position - line.time_ms) / static_cast<float>(end - line.time_ms),
+        0.f,
+        1.f
+      );
+    }
   }
+  if (text_ != text) {
+    text_ = text;
+    update_layout();
+  }
+  panel_->set_progress(progress);
 }
 
 void LyricsWindow::stop_ticker() {
@@ -517,7 +500,9 @@ void LyricsWindow::sync_ticker() {
     return;
   }
   // 定时任务在后台线程触发，回到 UI 线程后才能访问窗口
-  ticker_ = timer::interval(kSyncIntervalMs, [this, lifetime = std::weak_ptr(lifetime_)] {
+  const auto interval =
+    state == player::PlaybackState::paused ? kPausedIntervalMs : kSyncIntervalMs;
+  ticker_ = timer::interval(interval, [this, lifetime = std::weak_ptr(lifetime_)] {
     ui::dispatcher.post([this, lifetime] {
       if (!lifetime.expired()) {
         sync_position();
@@ -526,24 +511,48 @@ void LyricsWindow::sync_ticker() {
   });
 }
 
-void LyricsWindow::resize_for_font() const {
-  // 窗口尺寸只随字号变化，播放中切换歌词不会重建渲染目标
-  const auto required = view_->required_size();
-  set_content_size(
-    static_cast<std::uint32_t>(std::ceil(required.width)),
-    static_cast<std::uint32_t>(std::ceil(required.height))
+void LyricsWindow::update_layout() {
+#ifdef _WIN32
+  const auto hwnd = static_cast<HWND>(native_window().native_handle().window);
+  MONITORINFO monitor { sizeof(MONITORINFO) };
+  RECT bounds {};
+  if (
+    GetWindowRect(hwnd, &bounds)
+    && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)
+  ) {
+    const auto &work = monitor.rcWork;
+    // 首次显示时放在工作区下方居中。之后始终以拖动后的实际中心为锚点。
+    const auto cx = panel_->width() == 0 ? std::midpoint(work.left, work.right) :
+                                           std::midpoint(bounds.left, bounds.right);
+    const auto cy = panel_->width() == 0 ? work.bottom - (work.bottom - work.top) / 6 :
+                                           std::midpoint(bounds.top, bounds.bottom);
+    const auto available = Size::make(
+      std::max(kMinWidth, std::floor(2.f * std::min(cx - work.left, work.right - cx) / scale())),
+      std::max(kMinHeight, std::floor(2.f * std::min(cy - work.top, work.bottom - cy) / scale()))
+    );
+    const auto size = panel_->typeset(text_, font_size_, available);
+    // 偶数物理像素保证反复扩缩没有半像素累积偏移，位置和尺寸在同一次系统调用中更新。
+    const auto width = 2 * static_cast<int>(std::ceil(size.width * scale() * 0.5f));
+    const auto height =
+      2 * static_cast<int>(std::ceil(std::max(kMinHeight, size.height) * scale() * 0.5f));
+    SetWindowPos(
+      hwnd, nullptr, cx - width / 2, cy - height / 2, width, height, SWP_NOACTIVATE | SWP_NOZORDER
+    );
+    return;
+  }
+#endif
+  // Wayland 不开放全局坐标，保持原生窗口宽度不变，只让居中的面板左右扩展。
+  const auto size = panel_->typeset(
+    text_,
+    font_size_,
+    Size::make(static_cast<float>(content_width()), std::numeric_limits<float>::max())
   );
+  set_content_size(content_width(), static_cast<std::uint32_t>(std::max(kMinHeight, size.height)));
 }
 
 void LyricsWindow::change_font_size(const float delta) {
-  view_->adjust_font_size(delta);
-  resize_for_font();
-}
-
-void LyricsWindow::on_menu_clicked(const std::size_t index) {
-  switch (index) {
-    case 0: change_font_size(kFontSizeStep); break;
-    case 1: change_font_size(-kFontSizeStep); break;
-    default: toggle(); return;
-  }
+  const auto next = std::clamp(font_size_ + delta, kMinFontSize, kMaxFontSize);
+  if (next == font_size_) return;
+  font_size_ = next;
+  update_layout();
 }

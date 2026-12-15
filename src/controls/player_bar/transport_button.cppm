@@ -76,6 +76,12 @@ public:
   void set_icon(TransportIcon icon, bool active = false);
 
   /**
+   * 指定次要按钮图标的前景色，适配深色面板。
+   * @param color 图标颜色
+   */
+  void set_icon_color(Color color);
+
+  /**
    * 绘制按钮自身的图标和交互样式。
    * @param canvas 目标画布
    */
@@ -85,9 +91,10 @@ private:
   static constexpr float kPrimarySize = 48.0f; // 播放按钮边长
   static constexpr float kSideSize = 42.0f;    // 其他按钮边长
 
-  TransportIcon icon_;  // 当前图标
-  bool primary_;        // 是否为播放主按钮
-  bool active_ = false; // 是否使用强调色
+  TransportIcon icon_;              // 当前图标
+  bool primary_;                    // 是否为播放主按钮
+  bool active_ = false;             // 是否使用强调色
+  std::optional<Color> icon_color_; // 自定义前景色，默认沿用播放栏配色
 };
 
 TransportButton::TransportButton(const TransportIcon icon, const bool primary, Widget *parent) :
@@ -107,6 +114,11 @@ void TransportButton::set_icon(const TransportIcon icon, const bool active) {
     request_repaint();
   }
   set_enabled(icon != TransportIcon::Loading);
+}
+
+void TransportButton::set_icon_color(const Color color) {
+  icon_color_ = color;
+  request_repaint();
 }
 
 void TransportButton::paint(Canvas *canvas) {
@@ -133,7 +145,8 @@ void TransportButton::paint(Canvas *canvas) {
     if (highlighted) {
       canvas->draw_circle(0.0f, 0.0f, 19.0f, PaintDesc { .color = from_argb(66, 255, 255, 255) });
     }
-    const auto color = active_ ? kAccent : (highlighted ? kTextPrimary : kTextSecondary);
+    const auto color =
+      icon_color_.value_or(active_ ? kAccent : (highlighted ? kTextPrimary : kTextSecondary));
     switch (icon_) {
       case TransportIcon::Repeat:
       case TransportIcon::Shuffle: draw_mode(canvas, icon_ == TransportIcon::Shuffle, color); break;

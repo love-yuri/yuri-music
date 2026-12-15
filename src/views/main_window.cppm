@@ -216,10 +216,14 @@ void MainWindow::show_performance_window() {
 void MainWindow::toggle_lyrics_window() {
   if (!lyrics_window_) {
     lyrics_window_ = std::make_unique<LyricsWindow>();
-    // 歌词窗口隐藏后，播放栏的歌词按钮同步取消选中
-    connect<&components::PlayerBar::set_lyrics_active>(
+    // 订阅跟随歌词窗口释放，隐藏或关闭时同步取消播放栏的选中状态。
+    lyrics_window_->connect<&components::PlayerBar::set_lyrics_active>(
       lyrics_window_->visibility_changed, player_bar_
     );
+    lyrics_window_->connect(lyrics_window_->closed, [this] {
+      // 立即腾出窗口引用供下次开启，等原生窗口释放完毕再析构。
+      ui::dispatcher.post([window = std::move(lyrics_window_)] {});
+    });
   }
   lyrics_window_->toggle();
 }
@@ -325,7 +329,7 @@ void WindowBackdrop::paint(Canvas *canvas) {
   const float window_width = width();
   const float window_height = height();
 
-  const auto rose_bounds = Rect::make_xywh(-120.0f, -92.0f, 430.0f, 260.0f);
+  constexpr auto rose_bounds = Rect::make_xywh(-120.0f, -92.0f, 430.0f, 260.0f);
   const auto cyan_bounds = Rect::make_xywh(window_width - 320.0f, 48.0f, 420.0f, 260.0f);
   const auto amber_bounds =
     Rect::make_xywh(window_width * 0.28f, window_height - 160.0f, 360.0f, 220.0f);
