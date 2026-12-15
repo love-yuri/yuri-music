@@ -575,7 +575,7 @@ PerformanceWindow::PerformanceWindow(const int width, const int height) :
   // 通知挂在窗口的覆盖层上，颜色跟随工具窗口的深色主题
   auto *const notifications = new NotificationContainer(theme_.colors);
   notifications->set_margin(Insets(18.0f, 16.0f));
-  add_overlay(notifications);
+  add_overlay(notifications, { .layer = ui::OverlayLayer::Notification });
   sample_stats();
 
   // 定时任务在后台线程触发，回到 UI 线程后才能更新视图模型

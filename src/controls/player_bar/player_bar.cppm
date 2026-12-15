@@ -52,13 +52,6 @@ public:
   void set_lyrics_active(bool active) const;
 
   /**
-   * 点击浮层和音量按钮之外时关闭浮层。
-   * @param x 鼠标在窗口中的横坐标
-   * @param y 鼠标在窗口中的纵坐标
-   */
-  void dismiss_volume_popup_at(float x, float y) const;
-
-  /**
    * 绘制播放栏的外层背景。
    * @param canvas 目标画布
    */
@@ -70,7 +63,7 @@ public:
    */
   void render(Canvas *canvas) override;
 
-  /** 更新播放栏子控件和音量浮层的位置。 */
+  /** 更新播放栏子控件的位置。 */
   void layout_children() override;
 
 private:
@@ -100,12 +93,6 @@ private:
 
   /** 切换音量浮层的显示状态。 */
   void toggle_volume_popup() const;
-
-  /** 定位窗口上的音量浮层。 */
-  void position_volume_popup() const;
-
-  /** 获取播放栏的位置，使用窗口坐标。 */
-  [[nodiscard]] Point window_position() const noexcept;
 
   /** 获取入场动画中的垂直偏移。 */
   [[nodiscard]] float slide_offset() const noexcept;
@@ -144,7 +131,21 @@ PlayerBar::PlayerBar(Widget *parent) :
   set_visible(false);
 
   // 音量浮层盖在整棵控件树之上，由窗口持有
-  window().add_overlay(volume_popup_);
+  window().add_overlay(
+    volume_popup_,
+    {
+      .anchor = controls_->volume_button(),
+      .placement = ui::Placement::Top,
+      .gap = 6.f,
+      .dismiss_on_outside_press = true,
+      .dismiss_on_escape = true,
+      .dismiss_on_focus_lost = true,
+      .on_dismiss =
+        [this] {
+          controls_->set_volume_popup_open(false);
+        },
+    }
+  );
 
   // 连接信号
   forwarded_signal(controls_->previous_clicked, previous_clicked);
@@ -164,19 +165,6 @@ PlayerBar::~PlayerBar() {
 
 void PlayerBar::set_lyrics_active(const bool active) const {
   actions_->set_lyrics_active(active);
-}
-
-void PlayerBar::dismiss_volume_popup_at(const float x, const float y) const {
-  if (!volume_popup_->visible() || volume_popup_->contains(x, y)) {
-    return;
-  }
-  const auto origin = window_position();
-  const auto button =
-    controls_->volume_button_bounds().make_offset(origin.x, origin.y + content_->y());
-  if (!button.contains(x, y)) {
-    volume_popup_->set_visible(false);
-    controls_->set_volume_popup_open(false);
-  }
 }
 
 void PlayerBar::paint(Canvas *canvas) {
@@ -230,9 +218,6 @@ void PlayerBar::render(Canvas *canvas) {
 void PlayerBar::layout_children() {
   content_->set_geometry(0.0f, slide_offset(), width(), height());
   Widget::layout_children();
-  if (volume_popup_->visible()) {
-    position_volume_popup();
-  }
 }
 
 void PlayerBar::on_song_changed(const std::shared_ptr<const SongInfo> &song) {
@@ -303,26 +288,12 @@ void PlayerBar::stop_repaint_ticker() {
 }
 
 void PlayerBar::toggle_volume_popup() const {
-  const bool open = !volume_popup_->visible();
-  if (open) position_volume_popup();
-  volume_popup_->set_visible(open);
-  controls_->set_volume_popup_open(open);
-}
-
-void PlayerBar::position_volume_popup() const {
-  constexpr float kPopupOverlap = 14.0f;                         // 浮层与播放栏的重叠距离
-  constexpr float kWidth = VolumeSliderPopup::kPreferredWidth;   // 浮层宽度
-  constexpr float kHeight = VolumeSliderPopup::kPreferredHeight; // 浮层高度
-  const auto origin = window_position();
-  const auto button = controls_->volume_button_bounds();
-  const float x = std::round(origin.x + button.left + (button.width() - kWidth) * 0.5f);
-  const float y = std::round(origin.y - kHeight + kPopupOverlap);
-  // 覆盖层的坐标与窗口内容区相同，位置由窗口在排列覆盖层时应用
-  volume_popup_->set_geometry(x, y, kWidth, kHeight);
-}
-
-Point PlayerBar::window_position() const noexcept {
-  return Point::make(x() + parent_->x(), y() + parent_->y());
+  if (volume_popup_->visible()) {
+    window().hide_overlay(volume_popup_);
+  } else {
+    window().show_overlay(volume_popup_);
+    controls_->set_volume_popup_open(true);
+  }
 }
 
 float PlayerBar::slide_offset() const noexcept {

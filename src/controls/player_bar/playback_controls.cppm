@@ -142,8 +142,10 @@ public:
    */
   void set_volume_popup_open(bool open);
 
-  /** 获取由布局分配的音量按钮区域。 */
-  [[nodiscard]] Rect volume_button_bounds() const noexcept;
+  /** 音量按钮是浮层的定位和点击锚点。 */
+  [[nodiscard]] Widget *volume_button() const noexcept {
+    return volume_;
+  }
 
 private:
   /**
@@ -314,10 +316,6 @@ void PlaybackControls::set_volume(const float volume) {
 void PlaybackControls::set_volume_popup_open(const bool open) {
   volume_popup_open_ = open;
   update_volume_button();
-}
-
-Rect PlaybackControls::volume_button_bounds() const noexcept {
-  return volume_->hit_test_bounds().make_offset(x() + tray_->x(), y() + tray_->y());
 }
 
 void PlaybackControls::toggle_playback_mode() {

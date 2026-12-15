@@ -21,7 +21,6 @@ import linux_tray;
 using namespace yuri;
 
 using namespace graphics;
-using ui::MouseButton;
 using ui::Widget;
 using ui::Window;
 using namespace ui::components;
@@ -71,16 +70,6 @@ public:
 
   /** 窗口尺寸变化后让背景和主区域铺满窗口。 */
   void on_resize(std::uint32_t width, std::uint32_t height) override;
-
-  /**
-   * 把窗口级的点击交给播放栏处理音量浮层的关闭。
-   *
-   * @param button 按下的按键
-   * @param pressed 是否为按下
-   * @param mouse_x 鼠标相对窗口的横坐标。
-   * @param mouse_y 鼠标相对窗口的纵坐标。
-   */
-  void on_pointer_button(MouseButton button, bool pressed, float mouse_x, float mouse_y) override;
 
 protected:
 #ifdef __linux__
@@ -158,7 +147,7 @@ MainWindow::MainWindow() : Window(1024, 700) {
   // 通知挂在窗口的覆盖层上，从右上角出现；之后挂上的浮层和菜单绘制在它之上
   auto *const notifications = new NotificationContainer();
   notifications->set_margin(Insets(20.0f, 16.0f));
-  add_overlay(notifications);
+  add_overlay(notifications, { .layer = ui::OverlayLayer::Notification });
 
   player_bar_ = new components::PlayerBar(main_area_);
 
@@ -208,19 +197,6 @@ void MainWindow::on_resize(const std::uint32_t width, const std::uint32_t height
   Window::on_resize(width, height);
   backdrop_->set_geometry(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
   main_area_->set_geometry(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
-}
-
-void MainWindow::on_pointer_button(
-  const MouseButton button,
-  const bool pressed,
-  const float mouse_x,
-  const float mouse_y
-) {
-  // 先照常分发给控件树：点在音量浮层或音量按钮上时由它们处理，其余位置的点击才关闭浮层
-  Window::on_pointer_button(button, pressed, mouse_x, mouse_y);
-  if (button == MouseButton::Left && !pressed) {
-    player_bar_->dismiss_volume_popup_at(mouse_x, mouse_y);
-  }
 }
 
 void MainWindow::show_performance_window() {
