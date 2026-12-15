@@ -100,16 +100,14 @@ void pages::ProfileQr::setup_ui() {
   qr_panel_->set_fixed_size(settings_style::kQrPanelSize, settings_style::kQrPanelSize);
   dsl::mount_into(
     *qr_panel_,
-    dsl::Stack()
-      .ref(qr_stack_widget_)
-      .children(
-        dsl::Label("二维码")
-          .size(settings_style::kBodySize)
-          .color(colors.text_muted)
-          .content_align(Alignment::Center)
-          .align(Alignment::Center),
-        dsl::Image().ref(qr_code_)
-      )
+    dsl::Stack().ref(qr_stack_widget_)(
+      dsl::Label("二维码")
+        .size(settings_style::kBodySize)
+        .color(colors.text_muted)
+        .content_align(Alignment::Center)
+        .align(Alignment::Center),
+      dsl::Image().ref(qr_code_)
+    )
   );
 
   title_->set_font_size(settings_style::kNameSize);

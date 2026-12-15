@@ -176,7 +176,7 @@ ui::dsl::TextNode make_bound_label(Property<std::string> &text, float size, Colo
 template <typename T, typename Formatter>
 ui::dsl::TextNode
 make_bound_label(Property<T> &text, float size, Color color, Formatter formatter) {
-  return dsl::Label("").text(text, formatter).size(size).color(color);
+  return dsl::Label(text.map(formatter)).size(size).color(color);
 }
 
 /**
@@ -200,7 +200,7 @@ ui::dsl::BoxNode make_meter_row(
   Property<Color> &color,
   const theme::ColorTokens &colors
 ) {
-  return dsl::HBox().spacing(8.0f).children(
+  return dsl::HBox().spacing(8.0f)(
     make_label(name, 10.0f, colors.text_muted)
       .width(30.0f)
       .halignment(HorizontalAlignment::Left)
@@ -237,8 +237,7 @@ ui::dsl::BoxNode make_kpi_cell(
   const theme::ColorTokens &colors
 ) {
   return dsl::VBox(Alignment::Top)
-    .spacing(12.0f)
-    .children(
+    .spacing(12.0f)(
       make_label(caption, 11.0f, colors.text_muted).content_align(Alignment::Center),
       make_bound_label(value, 24.0f, colors.text_title, formatter).content_align(Alignment::Center)
     );
@@ -446,7 +445,7 @@ ui::dsl::TextNode make_label(const std::string_view text, const float size, cons
 
 ui::dsl::TextNode
 make_bound_label(Property<std::string> &text, const float size, const Color color) {
-  return dsl::Label("").text(text).size(size).color(color);
+  return dsl::Label(text).size(size).color(color);
 }
 
 void WindowCardModel::update(
@@ -545,22 +544,15 @@ void WindowCard::update(const profiling::WindowStats &stats) {
 
 ui::dsl::BoxNode WindowCard::build_content() {
   return dsl::VBox(Alignment::Top)
-    .spacing(4.0f)
-    .children(
-      dsl::HBox().spacing(8.0f).children(
+    .spacing(4.0f)(
+      dsl::HBox().spacing(8.0f)(
         make_bound_label(model_.title, 15.0f, colors_.text_title),
         make_bound_label(model_.meta, 10.0f, colors_.text_body)
           .content_align(Alignment::CenterRight)
           .halignment(HorizontalAlignment::Right)
       ),
-      dsl::HBox().spacing(8.0f).children(
-        make_bound_label(model_.fps, 30.0f, colors_.text_muted, format_fps)
-          .bind([this](Widget &widget) {
-            auto *label = static_cast<Label *>(&widget);
-            return model_.fps_color.bind([label](const Color color) {
-              label->set_color(color);
-            });
-          }),
+      dsl::HBox().spacing(8.0f)(
+        make_bound_label(model_.fps, 30.0f, colors_.text_muted, format_fps).color(model_.fps_color),
         make_bound_label(model_.frame_metrics, 11.0f, colors_.text_body, format_frame_metrics)
           .min_width(80.0f)
           .content_align(Alignment::CenterRight)
@@ -630,30 +622,21 @@ void PerformanceWindow::stop_sampler() {
 }
 
 void PerformanceWindow::setup_ui() {
-  dsl::VBox()
-    .children(
-      dsl::Border()
-        .padding(18.0f, 14.0f)
-        .children(
-          dsl::VBox().spacing(10.0f).children(
-            build_header().valignment(VerticalAlignment::Top),
-            dsl::Divider()
-              .color(theme_.colors.border)
-              .thickness(1.0f)
-              .valignment(VerticalAlignment::Top),
-            build_summary().valignment(VerticalAlignment::Top),
-            make_bound_label(section_text_, 12.0f, theme_.colors.text_body)
-              .valignment(VerticalAlignment::Top),
-            dsl::ScrollArea()
-              .spacing(10.0f)
-              .padding(Insets(0.0f, 0.0f, 6.0f, 0.0f))
-              .ref(card_scroll_)
-              .height(kCardListHeight),
-            make_label(kFooterHint, 10.0f, theme_.colors.text_muted)
-              .valignment(VerticalAlignment::Top)
-          )
-        )
-    )
+  dsl::VBox()(
+    dsl::Border().padding(18.0f, 14.0f)(dsl::VBox().spacing(10.0f)(
+      build_header().valignment(VerticalAlignment::Top),
+      dsl::Divider().color(theme_.colors.border).thickness(1.0f).valignment(VerticalAlignment::Top),
+      build_summary().valignment(VerticalAlignment::Top),
+      make_bound_label(section_text_, 12.0f, theme_.colors.text_body)
+        .valignment(VerticalAlignment::Top),
+      dsl::ScrollArea()
+        .spacing(10.0f)
+        .padding(Insets(0.0f, 0.0f, 6.0f, 0.0f))
+        .ref(card_scroll_)
+        .height(kCardListHeight),
+      make_label(kFooterHint, 10.0f, theme_.colors.text_muted).valignment(VerticalAlignment::Top)
+    ))
+  )
     .mount(&content());
 
   card_repeater_ = new KeyedRepeater(
@@ -665,16 +648,15 @@ void PerformanceWindow::setup_ui() {
   card_repeater_->set_spacing(10.0f);
 }
 
-ui::dsl::BoxNode PerformanceWindow::build_header() {
-  return dsl::HBox().spacing(10.0f).children(
+dsl::BoxNode PerformanceWindow::build_header() {
+  return dsl::HBox().spacing(10.0f)(
     dsl::Border()
       .background(theme_.colors.accent)
       .radius(1.5f)
       .fixed_size(3.0f, 24.0f)
       .valignment(VerticalAlignment::Center),
     dsl::VBox(Alignment::Top)
-      .spacing(0.0f)
-      .children(
+      .spacing(0.0f)(
         make_label("渲染性能", 24.0f, theme_.colors.text_title),
         make_label("RENDER PERFORMANCE", 10.0f, theme_.colors.text_muted)
       ),
@@ -691,29 +673,26 @@ ui::dsl::BorderNode PerformanceWindow::build_summary() {
     .background(theme_.colors.card)
     .border(theme_.colors.border, 1.0f)
     .radius(kPanelRadius)
-    .padding(18.0f, 14.0f)
-    .children(
-      dsl::Grid(4).spacing(14.0f).children(
-        make_kpi_cell(
-          "应用 FPS",
-          summary_.loop_fps,
-          [](const double value) {
-            return std::format("{:.1f}", value);
-          },
-          theme_.colors
-        ),
-        make_kpi_cell(
-          "窗口 FPS",
-          summary_.total_fps,
-          [](const double value) {
-            return std::format("{:.1f}", value);
-          },
-          theme_.colors
-        ),
-        make_kpi_cell("CPU 占用", summary_.cpu, format_percent, theme_.colors),
-        make_kpi_cell("GPU 占用", summary_.gpu, format_optional_percent, theme_.colors)
-      )
-    );
+    .padding(18.0f, 14.0f)(dsl::Grid(4).spacing(14.0f)(
+      make_kpi_cell(
+        "应用 FPS",
+        summary_.loop_fps,
+        [](const double value) {
+          return std::format("{:.1f}", value);
+        },
+        theme_.colors
+      ),
+      make_kpi_cell(
+        "窗口 FPS",
+        summary_.total_fps,
+        [](const double value) {
+          return std::format("{:.1f}", value);
+        },
+        theme_.colors
+      ),
+      make_kpi_cell("CPU 占用", summary_.cpu, format_percent, theme_.colors),
+      make_kpi_cell("GPU 占用", summary_.gpu, format_optional_percent, theme_.colors)
+    ));
 }
 
 void PerformanceWindow::sample_stats() {

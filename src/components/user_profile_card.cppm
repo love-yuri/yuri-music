@@ -31,20 +31,18 @@ components::UserProfileCard::UserProfileCard(Widget *parent) : Widget(parent) {
   set_fixed_height(54.0f);
 
   dsl::HBox(Alignment::Left)
-    .spacing(10)
-    .children(
+    .spacing(10)(
       dsl::Avatar(34, 2)
         .align(Alignment::CenterLeft)
         .margin(Insets::from_left(2))
         .fallback("音")
         .colors(colors.avatar_ring, colors.avatar_surface, colors.text_muted)
-        .image(profile.avatar_image),
-      dsl::Label("未登录")
+        .source(profile.avatar_image),
+      dsl::Label(profile.nick_name)
         .size(14)
         .color(0xff161c26)
         .align(Alignment::CenterLeft)
         .content_align(Alignment::CenterLeft)
-        .text(profile.nick_name)
     )
     .mount(this);
 }

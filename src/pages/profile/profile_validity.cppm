@@ -55,22 +55,20 @@ pages::ProfileValidity::ProfileValidity(Widget *parent) : Border(parent) {
   // 横向内容作为子节点挂载，由 Border 按行内留白排列
   dsl::mount_into(
     *this,
-    dsl::HBox()
-      .spacing(settings_style::kRowSpacing)
-      .children(
-        dsl::Label("登录有效期")
-          .size(settings_style::kRowTitleSize)
-          .color(colors.text_title)
-          .content_align(Alignment::CenterLeft)
-          .flex(0),
-        dsl::Label("登录后查看")
-          .size(settings_style::kBodySize)
-          .color(colors.text_muted)
-          .content_align(Alignment::CenterRight)
-          .flex(1)
-          .ref(remaining_),
-        dsl::Button("刷新").ref(refresh_).flex(0)
-      )
+    dsl::HBox().spacing(settings_style::kRowSpacing)(
+      dsl::Label("登录有效期")
+        .size(settings_style::kRowTitleSize)
+        .color(colors.text_title)
+        .content_align(Alignment::CenterLeft)
+        .flex(0),
+      dsl::Label("登录后查看")
+        .size(settings_style::kBodySize)
+        .color(colors.text_muted)
+        .content_align(Alignment::CenterRight)
+        .flex(1)
+        .ref(remaining_),
+      dsl::Button("刷新").ref(refresh_).flex(0)
+    )
   );
 }
 
