@@ -125,6 +125,9 @@ void TransportButton::paint(Canvas *canvas) {
     const auto fill = highlighted ? kAccentHot : kAccent;
     canvas->draw_circle(0.0f, 0.0f, 24.0f, PaintDesc { .color = fill });
     canvas->draw_circle(-5.0f, -5.5f, 4.0f, PaintDesc { .color = from_argb(22, 255, 255, 255) });
+    if (icon_ == TransportIcon::Loading) {
+      if (auto *host = attached_window()) host->request_animation_frame();
+    }
     draw_playback(canvas, icon_);
   } else {
     if (highlighted) {

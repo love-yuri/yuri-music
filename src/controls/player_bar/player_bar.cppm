@@ -22,9 +22,7 @@ using namespace ui::components;
 using namespace controls::player_bar;
 using ui::render::PaintDesc;
 
-constexpr std::uint64_t kPositionSyncIntervalUs = 100000; // 播放位置同步间隔
-constexpr std::uint64_t kPlayingFrameMs = 50;             // 播放中请求新帧的间隔，单位为毫秒
-constexpr std::uint64_t kLoadingFrameMs = 33; // 加载图标转动时请求新帧的间隔，单位为毫秒
+constexpr std::uint64_t kPlayingFrameMs = 100; // 播放进度的采样周期（毫秒）
 
 export namespace components {
 
@@ -83,8 +81,7 @@ private:
   void sync_playback_position();
 
   /**
-   * 按播放状态启停重绘驱动。窗口只按需重绘：播放中定时请求新帧来推进进度条，
-   * 加载中让加载图标转动，其余状态不产生帧。
+   * 播放时定时采样位置，仅在进度发生变化时请求重绘。
    */
   void sync_repaint_ticker();
 
@@ -103,15 +100,13 @@ private:
    */
   void set_reveal(float reveal) noexcept;
 
-  Widget *content_;                             // 随入场动画移动的控件容器
-  TrackInfo *track_;                            // 左侧歌曲信息
-  PlaybackControls *controls_;                  // 中间播放控件
-  PlayerActions *actions_;                      // 右侧桌面歌词等附加操作
-  VolumeSliderPopup *volume_popup_;             // 所属窗口持有的音量浮层
-  float reveal_ = 0.0f;                         // 滑入与淡入进度
-  std::uint64_t last_position_sync_us_ = 0;     // 上次采样播放进度的时间
-  std::optional<std::uint32_t> repaint_ticker_; // 请求重绘的定时任务
-  std::uint64_t repaint_interval_ms_ = 0;       // 当前定时任务的间隔，零表示没有定时任务
+  Widget *content_;                                           // 随入场动画移动的控件容器
+  TrackInfo *track_;                                          // 左侧歌曲信息
+  PlaybackControls *controls_;                                // 中间播放控件
+  PlayerActions *actions_;                                    // 右侧桌面歌词等附加操作
+  VolumeSliderPopup *volume_popup_;                           // 所属窗口持有的音量浮层
+  float reveal_ = 0.0f;                                       // 滑入与淡入进度
+  std::optional<std::uint32_t> repaint_ticker_;               // 请求重绘的定时任务
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的控件存活标记
 };
 
@@ -205,9 +200,10 @@ void PlayerBar::paint(Canvas *canvas) {
 }
 
 void PlayerBar::render(Canvas *canvas) {
-  sync_playback_position();
   if (reveal_ < 1.0f) {
-    canvas->save_layer_alpha(reveal_);
+    // 面板阴影按 3σ 外扩，并计入内容滑入时的位移。
+    const auto bounds = hit_test_bounds().make_offset(0.f, content_->y()).make_outset(36.f, 36.f);
+    canvas->save_layer_alpha(bounds, reveal_);
   }
   Widget::render(canvas);
   if (reveal_ < 1.0f) {
@@ -235,8 +231,8 @@ void PlayerBar::on_state_changed(const player::PlaybackState state) {
   controls_->set_loading(state == PlaybackState::loading);
   controls_->set_playing(state == PlaybackState::playing);
   if (state == PlaybackState::playing) {
-    last_position_sync_us_ = 0;
     controls_->set_duration(player::bass24_player().duration());
+    sync_playback_position();
   } else if (state == PlaybackState::stopped) {
     controls_->set_position(0.0);
   }
@@ -247,33 +243,20 @@ void PlayerBar::sync_playback_position() {
   const auto &audio = player::bass24_player();
   if (audio.state() != player::PlaybackState::playing) return;
 
-  const auto now = profiling::frame_clock.now;
-  if (last_position_sync_us_ == 0 || now - last_position_sync_us_ >= kPositionSyncIntervalUs) {
-    last_position_sync_us_ = now;
-    controls_->set_position(audio.position());
-  }
+  controls_->set_position(audio.position());
 }
 
 void PlayerBar::sync_repaint_ticker() {
-  using player::PlaybackState;
-  const auto state = player::bass24_player().state();
-  const std::uint64_t interval =
-    state == PlaybackState::loading ? kLoadingFrameMs :
-    state == PlaybackState::playing ? kPlayingFrameMs :
-                                      0;
-  if (interval == 0) {
+  if (player::bass24_player().state() != player::PlaybackState::playing) {
     stop_repaint_ticker();
     return;
   }
-  if (repaint_interval_ms_ == interval) return;
-
-  stop_repaint_ticker();
-  repaint_interval_ms_ = interval;
+  if (repaint_ticker_) return;
   // 定时任务在后台线程触发，回到 UI 线程后才能访问控件
-  repaint_ticker_ = timer::interval(interval, [this, lifetime = std::weak_ptr(lifetime_)] {
+  repaint_ticker_ = timer::interval(kPlayingFrameMs, [this, lifetime = std::weak_ptr(lifetime_)] {
     ui::dispatcher.post([this, lifetime] {
       if (!lifetime.expired()) {
-        request_repaint();
+        sync_playback_position();
       }
     });
   });
@@ -284,7 +267,6 @@ void PlayerBar::stop_repaint_ticker() {
     timer::cancel(*repaint_ticker_);
     repaint_ticker_.reset();
   }
-  repaint_interval_ms_ = 0;
 }
 
 void PlayerBar::toggle_volume_popup() const {

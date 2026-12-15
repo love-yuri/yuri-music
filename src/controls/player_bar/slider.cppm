@@ -36,7 +36,7 @@ public:
   PlayerSlider(Mode mode, Widget *parent);
 
   /**
-   * 同步滑条的当前值，值变化时请求重绘。
+   * 同步滑条的当前值，滑块绘制位置变化时请求重绘。
    * @param value 归一化值
    */
   void set_value(float value) noexcept;
@@ -89,6 +89,9 @@ private:
   /** 获取轨道首尾两端共用的留白。 */
   [[nodiscard]] float track_inset() const noexcept;
 
+  /** 获取扣除首尾留白的实际轨道长度。 */
+  [[nodiscard]] float track_length() const noexcept;
+
   /**
    * 将指针位置换算成滑条值。
    * @param x 本地横坐标
@@ -112,9 +115,10 @@ PlayerSlider::PlayerSlider(const Mode mode, Widget *parent) : MouseWidget(parent
 void PlayerSlider::set_value(const float value) noexcept {
   const auto next = std::clamp(value, 0.0f, 1.0f);
   if (next == value_) return;
-  value_ = next;
-  // 窗口只按需重绘，进度被外部更新后要请求一帧
-  request_repaint();
+  // 保留精确进度。绘制时会取整，尚未跨过一个像素的变化无需重画整窗。
+  const auto previous = std::exchange(value_, next);
+  const auto length = track_length();
+  if (length > 0.f && std::round(length * previous) != std::round(length * next)) request_repaint();
 }
 
 void PlayerSlider::adjust(const float step) {
@@ -125,10 +129,14 @@ float PlayerSlider::track_inset() const noexcept {
   return mode_ == Mode::Volume ? 8.0f : std::min(4.0f, width() * 0.25f);
 }
 
+float PlayerSlider::track_length() const noexcept {
+  return (mode_ == Mode::Volume ? height() : width()) - 2.0f * track_inset();
+}
+
 void PlayerSlider::paint(Canvas *canvas) {
   const bool vertical = mode_ == Mode::Volume;
   const float inset = track_inset();
-  const float length = (vertical ? height() : width()) - 2.0f * inset;
+  const float length = track_length();
   if (length <= 0.0f) return;
 
   // 以横向轨道为本地坐标系，音量轨道从底部向上增长。
@@ -171,7 +179,7 @@ void PlayerSlider::paint(Canvas *canvas) {
 void PlayerSlider::update_from_point(const float x, const float y) {
   const bool vertical = mode_ == Mode::Volume;
   const float inset = track_inset();
-  const float length = (vertical ? height() : width()) - 2.0f * inset;
+  const float length = track_length();
   if (length > 0.0f) commit(((vertical ? height() - y : x) - inset) / length);
 }
 
