@@ -12,6 +12,7 @@ import qq_music_api;
 import yuri.graphics;
 import store;
 import yuri.ui;
+import yuri.ui.dsl;
 import player;
 
 using namespace yuri;
@@ -45,15 +46,9 @@ public:
 private:
   /** 同一专辑的歌曲共用一次请求和一张封面。 */
   struct AlbumCover {
-    std::vector<SongItem *> rows; // 本页中属于该专辑的歌曲行
-    ImagePtr image;               // 已加载的封面
+    std::size_t index = 0;        // 首次出现的歌曲下标，重试时查找专辑信息
+    ui::Property<ImagePtr> image; // 可见歌曲行订阅的图片
   };
-
-  /**
-   * 根据滚动位置检查是否需要加载更多歌曲。
-   * @param scroll_offset 当前滚动偏移
-   */
-  void on_scroll_changed(float scroll_offset);
 
   /** 请求加载下一页歌曲。 */
   void load_more();
@@ -91,41 +86,23 @@ private:
   void on_song_double_clicked(const SongItem *item);
 
   /**
-   * 打开歌曲行的上下文菜单。
-   * @param item 请求菜单的歌曲行
-   */
-  void on_song_context_menu_requested(const SongItem *item);
-
-  /**
-   * 处理歌曲上下文菜单点击。
-   * @param index 菜单项索引
-   */
-  void on_song_context_menu_item_clicked(std::size_t index);
-
-  /**
    * 根据应用级当前歌曲更新页面选中状态。
    * @param info 当前播放歌曲
    */
   void on_current_song_changed(const std::shared_ptr<const SongInfo> &info);
 
   std::shared_ptr<PlaylistSource> playlist_source_;           // 页面展示的“我喜欢”歌单
-  SongItem *selected_item_ {};                                // 当前页面选中的歌曲项
-  ScrollArea *items_ {};                                      // 歌曲列表
-  std::vector<SongItem *> song_items_;                        // 按列表顺序保存歌曲项
+  ui::Property<std::vector<SongInfo>> songs_;                 // 已加载的全部歌曲
+  ui::Property<std::string> current_song_mid_;                // 当前播放歌曲标识
+  std::unordered_map<std::string, bool> likes_;               // 在虚拟行回收后保留用户操作
   std::unordered_map<std::string, AlbumCover> covers_;        // 专辑标识对应的封面和歌曲行
   std::unordered_map<std::size_t, std::string> cover_owners_; // 首次收到相同图片数据的专辑
-  ContextMenu *song_context_menu_;                            // 挂在根窗口上的歌曲上下文菜单
-  const SongItem *context_menu_item_ {};                      // 菜单对应的歌曲行
-  std::string current_song_mid_;  // 当前歌曲标识，用于选中稍后显示的歌曲行
-  bool finding_playlist_ = false; // 是否正在查找歌单
+  bool finding_playlist_ = false;                             // 是否正在查找歌单
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的页面存活标记
 };
 
-FavoritesPage::FavoritesPage(Widget *parent) :
-  Border(parent),
-  song_context_menu_(
-    new ContextMenu({ ContextMenuItem("下一首播放"), ContextMenuItem("评论") }, this)
-  ) {
+FavoritesPage::FavoritesPage(Widget *parent) : Border(parent) {
+  namespace dsl = ui::dsl;
   set_padding(Insets(28, 24, 34, 12));
   auto *const content = new Widget(this);
   auto *const layout = new VBoxLayout();
@@ -144,11 +121,48 @@ FavoritesPage::FavoritesPage(Widget *parent) :
   subtitle->set_context_alignment(Alignment::CenterLeft);
   subtitle->set_fixed_height(24.0f);
 
-  items_ = new ScrollArea(content);
-
-  // 连接信号
-  connect<&FavoritesPage::on_scroll_changed>(items_->scroll_changed);
-  connect<&FavoritesPage::on_song_context_menu_item_clicked>(song_context_menu_->item_clicked);
+  dsl::mount_into(
+    *content,
+    dsl::LazyColumn(songs_)
+      .item_height(68.f)
+      .overscan(4)
+      .key(&SongInfo::mid)
+      .item([this](const SongInfo &song, const std::size_t index) {
+        auto info = song;
+        if (const auto it = likes_.find(song.mid); it != likes_.end()) info.liked = it->second;
+        auto row = dsl::Component<SongItem>(static_cast<int>(index), std::move(info), false);
+        if (!song.album_mid.empty()) {
+          auto [it, inserted] = covers_.try_emplace(song.album_mid);
+          if (inserted) {
+            it->second.index = index;
+            load_cover(song);
+          }
+          std::move(row).property<&SongItem::set_cover>(it->second.image);
+        }
+        return std::move(row)
+          .property<&SongItem::setSelected>(current_song_mid_ == song.mid)
+          .on<&SongItem::liked_changed>([this, mid = song.mid](const bool liked) {
+            likes_[mid] = liked;
+          })
+          .on<&SongItem::doubleClicked>([this](const SongItem *item) {
+            on_song_double_clicked(item);
+          })
+          .context_menu(
+            dsl::Menu(
+              dsl::MenuItem("下一首播放").on_click([this, index] {
+                auto next = songs_.get().at(index);
+                if (const auto it = likes_.find(next.mid); it != likes_.end())
+                  next.liked = it->second;
+                playlist_player().enqueue_next(next);
+              }),
+              dsl::MenuItem("评论")
+            )
+          );
+      })
+      .on_reach_end([this] {
+        load_more();
+      })
+  );
   connect<&FavoritesPage::on_current_song_changed>(bass24_player().song_changed);
 
   // 只有已登录才能取到“我喜欢”歌单
@@ -169,19 +183,6 @@ void FavoritesPage::paint(Canvas *canvas) {
   top_light.set_anti_alias(true);
   top_light.set_color(from_argb(34, 255, 255, 255));
   canvas->draw_rect(Rect::make_xywh(0.0f, 0.0f, width_, 92.0f), top_light);
-}
-
-void FavoritesPage::on_scroll_changed(const float scroll_offset) {
-  const auto item_count = static_cast<int>(song_items_.size());
-  if (item_count == 0) {
-    return;
-  }
-
-  constexpr float kSongItemHeight = 68.0f;
-  const int bottom_index = static_cast<int>((scroll_offset + items_->height()) / kSongItemHeight);
-  if (item_count - bottom_index <= 5) {
-    load_more();
-  }
 }
 
 void FavoritesPage::load_more() {
@@ -234,28 +235,10 @@ void FavoritesPage::find_playlist() {
 }
 
 void FavoritesPage::show_loaded_songs(const std::span<const SongInfo> songs) {
-  for (const auto &song : songs) {
-    auto *const item = new SongItem(static_cast<int>(song_items_.size()), song, false, items_);
-    connect<&FavoritesPage::on_song_double_clicked>(item->doubleClicked);
-    connect<&FavoritesPage::on_song_context_menu_requested>(item->contextMenuRequested);
-    song_items_.push_back(item);
-    if (!song.album_mid.empty()) {
-      auto [it, inserted] = covers_.try_emplace(song.album_mid);
-      auto &cover = it->second;
-      cover.rows.push_back(item);
-      if (inserted) {
-        load_cover(song);
-      } else {
-        item->set_cover(cover.image);
-      }
-    }
-    if (selected_item_ == nullptr && !current_song_mid_.empty() && song.mid == current_song_mid_) {
-      selected_item_ = item;
-      item->setSelected(true);
-    }
-  }
-
-  mark_layout_dirty();
+  if (songs.empty()) return;
+  songs_.update([songs](auto &values) {
+    values.append_range(songs);
+  });
 }
 
 void FavoritesPage::load_cover(const SongInfo &song, const bool retry) {
@@ -287,25 +270,22 @@ void FavoritesPage::apply_cover(
   auto &cover = covers_.at(album_mid);
   if (!retry) {
     if (!image) {
-      load_cover(cover.rows.front()->info(), true);
+      load_cover(songs_.get().at(cover.index), true);
       return;
     }
     // 先返回的也可能是错图，两个专辑都复核一次。摘要只用于触发复核，不用作缓存键。
     auto [owner, inserted] = cover_owners_.try_emplace(hash, album_mid);
     if (!inserted) {
       if (!owner->second.empty()) {
-        load_cover(covers_.at(owner->second).rows.front()->info(), true);
+        load_cover(songs_.get().at(covers_.at(owner->second).index), true);
         owner->second.clear();
       }
-      load_cover(cover.rows.front()->info(), true);
+      load_cover(songs_.get().at(cover.index), true);
       return;
     }
   }
   if (!image) return;
   cover.image = image;
-  for (auto *const row : cover.rows) {
-    row->set_cover(image);
-  }
 }
 
 void FavoritesPage::on_song_double_clicked(const SongItem *item) {
@@ -314,37 +294,11 @@ void FavoritesPage::on_song_double_clicked(const SongItem *item) {
   player.play(item->info().mid);
 }
 
-void FavoritesPage::on_song_context_menu_requested(const SongItem *item) {
-  if (item != nullptr) {
-    context_menu_item_ = item;
-    song_context_menu_->popup_at_cursor();
-  }
-}
-
-void FavoritesPage::on_song_context_menu_item_clicked(const std::size_t index) {
-  if (index == 0 && context_menu_item_) {
-    playlist_player().enqueue_next(context_menu_item_->info());
-  }
-  context_menu_item_ = nullptr;
-}
-
 void FavoritesPage::on_current_song_changed(const std::shared_ptr<const SongInfo> &info) {
   if (info == nullptr) {
     return;
   }
   current_song_mid_ = info->mid;
-  const auto selected = std::ranges::find_if(song_items_, [&info](const SongItem *item) {
-    return item->info().mid == info->mid;
-  });
-
-  SongItem *const next_selected = selected == song_items_.end() ? nullptr : *selected;
-  if (selected_item_ != nullptr && selected_item_ != next_selected) {
-    selected_item_->setSelected(false);
-  }
-  selected_item_ = next_selected;
-  if (selected_item_ != nullptr) {
-    selected_item_->setSelected(true);
-  }
 }
 
 } // namespace pages

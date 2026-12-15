@@ -102,6 +102,7 @@ public:
     return info_;
   }
 
+  Signal<bool> liked_changed;              // 用户切换爱心状态
   Signal<SongItem *> doubleClicked;        // 双击信号
   Signal<SongItem *> contextMenuRequested; // 上下文菜单请求信号
 
@@ -330,6 +331,7 @@ bool SongItem::on_mouse_release(const MouseButton button, const float x, const f
     info_.liked = !info_.liked;
     like_t = 1.0f;
     start_animation<&SongItem::setLikeT>(like_t, 0.0f, 260.0f, CubicBezier::EaseOut());
+    liked_changed.emit(info_.liked);
     return true;
   }
   if (over_more) {
