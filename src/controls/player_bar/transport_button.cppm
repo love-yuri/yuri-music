@@ -76,10 +76,11 @@ public:
   void set_icon(TransportIcon icon, bool active = false);
 
   /**
-   * 指定次要按钮图标的前景色，适配深色面板。
+   * 指定次要按钮图标的前景色，透明窗口可为切歌图标添加描边。
    * @param color 图标颜色
+   * @param outline 切歌图标的描边色
    */
-  void set_icon_color(Color color);
+  void set_icon_color(Color color, std::optional<Color> outline = std::nullopt);
 
   /**
    * 绘制按钮自身的图标和交互样式。
@@ -91,10 +92,11 @@ private:
   static constexpr float kPrimarySize = 48.0f; // 播放按钮边长
   static constexpr float kSideSize = 42.0f;    // 其他按钮边长
 
-  TransportIcon icon_;              // 当前图标
-  bool primary_;                    // 是否为播放主按钮
-  bool active_ = false;             // 是否使用强调色
-  std::optional<Color> icon_color_; // 自定义前景色，默认沿用播放栏配色
+  TransportIcon icon_;                // 当前图标
+  bool primary_;                      // 是否为播放主按钮
+  bool active_ = false;               // 是否使用强调色
+  std::optional<Color> icon_color_;   // 自定义前景色，默认沿用播放栏配色
+  std::optional<Color> icon_outline_; // 透明窗口上的切歌图标描边
 };
 
 TransportButton::TransportButton(const TransportIcon icon, const bool primary, Widget *parent) :
@@ -116,8 +118,9 @@ void TransportButton::set_icon(const TransportIcon icon, const bool active) {
   set_enabled(icon != TransportIcon::Loading);
 }
 
-void TransportButton::set_icon_color(const Color color) {
+void TransportButton::set_icon_color(const Color color, const std::optional<Color> outline) {
   icon_color_ = color;
+  icon_outline_ = outline;
   request_repaint();
 }
 
@@ -142,7 +145,7 @@ void TransportButton::paint(Canvas *canvas) {
     }
     draw_playback(canvas, icon_);
   } else {
-    if (highlighted) {
+    if (highlighted && !icon_outline_) {
       canvas->draw_circle(0.0f, 0.0f, 19.0f, PaintDesc { .color = from_argb(66, 255, 255, 255) });
     }
     const auto color =
@@ -151,9 +154,22 @@ void TransportButton::paint(Canvas *canvas) {
       case TransportIcon::Repeat:
       case TransportIcon::Shuffle: draw_mode(canvas, icon_ == TransportIcon::Shuffle, color); break;
       case TransportIcon::Previous:
-      case TransportIcon::Next:
-        draw_skip(canvas, icon_ == TransportIcon::Previous, PaintDesc { .color = color });
+      case TransportIcon::Next: {
+        const bool previous = icon_ == TransportIcon::Previous;
+        if (icon_outline_) {
+          canvas->save();
+          draw_skip(
+            canvas,
+            previous,
+            PaintDesc { .color = *icon_outline_, .stroke_width = 2.f, .style = PaintStyle::Stroke }
+          );
+          canvas->restore();
+        }
+        draw_skip(
+          canvas, previous, PaintDesc { .color = icon_outline_ && highlighted ? kAccentHot : color }
+        );
         break;
+      }
       default:
         draw_speaker(canvas, Point::make(0.0f, 0.0f), icon_ == TransportIcon::Muted, color);
         break;

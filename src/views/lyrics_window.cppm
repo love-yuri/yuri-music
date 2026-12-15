@@ -34,15 +34,14 @@ constexpr float kButtonSize = 42.f;                    // 切歌按钮点击区�
 constexpr float kSideSpace = kButtonSize + 2 * kInset; // 两侧各自预留的操作空间
 constexpr float kMinWidth = 168.f;                     // 保证右键菜单完整显示
 constexpr float kMinHeight = 172.f;                    // 四项右键菜单及上下留白
-constexpr float kDefaultFontSize = 40.f;               // 默认字号
+constexpr float kDefaultFontSize = 26.f;               // 默认字号
 constexpr float kMinFontSize = 24.f;                   // 最小字号
 constexpr float kMaxFontSize = 72.f;                   // 最大字号
 constexpr float kFontSizeStep = 2.f;                   // 字号调整步长
 constexpr float kFitFloor = 14.f;                      // 极窄区域折行后仍过高时的最小显示字号
 constexpr float kDragThreshold = 4.f;                  // 区分点击和拖动的位移阈值
 constexpr float kRadius = 18.f;                        // 悬停面板圆角
-constexpr Color kHoverFill = 0xff141a24;               // 悬停面板底色
-constexpr Color kHoverBorder = 0x40ffffff;             // 悬停面板边线
+constexpr Color kHoverBorder = 0x60283346;             // 悬停面板边线
 constexpr std::uint64_t kSyncIntervalMs = 16;          // 播放时的进度采样间隔
 constexpr std::uint64_t kPausedIntervalMs = 100;       // 暂停时仅检查是否发生跳转
 constexpr std::uint32_t kCanvasWidth = 1120;           // 合成器管理位置时为左右展开预留的宽度
@@ -81,12 +80,13 @@ public:
   }
 
   /**
-   * 绘制悬停底板和细边框。
+   * 悬停时仅绘制细边框。
    * @param canvas 目标画布
    */
   void paint(Canvas *canvas) override;
 
-  Signal<> drag_requested;           // 左键拖动
+  Signal<Point> drag_requested;      // 相对按下位置的逻辑像素偏移
+  Signal<> drag_finished;            // 拖动结束后按新位置排版
   Signal<> doubleClicked;            // DSL 双击操作
   Signal<float> font_size_requested; // 滚轮调整字号
 
@@ -129,6 +129,12 @@ protected:
   bool on_mouse_release(MouseButton button, float x, float y) override;
 
   /**
+   * 系统取消捕获时清理拖动状态。
+   * @param button 被取消的按键
+   */
+  void on_mouse_cancel(MouseButton button) override;
+
+  /**
    * 调整歌词字号。
    * @param delta_x 水平滚动量
    * @param delta_y 垂直滚动量
@@ -137,8 +143,9 @@ protected:
 
 private:
   LyricsText *text_ = nullptr;                          // 居中的歌词正文
-  Property<bool> revealed_;                             // 文字和按钮共用的悬停状态
-  Point press_;                                         // 左键按下的位置
+  Property<bool> revealed_;                             // 边框和切歌按钮共用的悬停状态
+  Point press_;                                         // 按下位置相对面板中心的偏移
+  bool dragging_ = false;                               // 已超过拖动阈值，松手时忽略点击
   Point last_click_;                                    // 上次单击的位置
   std::chrono::steady_clock::time_point clicked_at_ {}; // 上次单击时刻
 };
@@ -196,6 +203,12 @@ private:
   void update_layout();
 
   /**
+   * 跟随指针移动窗口，保留播放和绘制的事件循环。
+   * @param delta 指针相对拖动锚点的偏移
+   */
+  void move_by(Point delta);
+
+  /**
    * 调整歌词字号并重新排版。
    * @param delta 带符号的字号变化量
    */
@@ -224,7 +237,7 @@ skip_button(const TransportIcon icon, const Property<bool> &revealed) {
     .fixed_size(kButtonSize, kButtonSize)
     .visible(revealed)
     .configure([](TransportButton &button) {
-      button.set_icon_color(colors::white);
+      button.set_icon_color(colors::white, 0xff101520);
       button.set_cursor(CursorShape::Hand);
     })
     .on<&TransportButton::clicked>([previous] {
@@ -268,7 +281,6 @@ Size LyricsPanel::typeset(const std::string_view text, const float size, const S
 void LyricsPanel::paint(Canvas *canvas) {
   if (!revealed_.get()) return;
   const auto panel = local_bounds().make_inset(0.5f, 0.5f);
-  canvas->draw_round_rect(panel, kRadius, kRadius, PaintDesc { .color = kHoverFill });
   canvas->draw_round_rect(
     panel,
     kRadius,
@@ -285,29 +297,40 @@ void LyricsPanel::on_mouse_enter(const float x, const float y) {
 }
 
 void LyricsPanel::on_mouse_leave(const float, const float) {
+  if (is_pressed()) return;
   clicked_at_ = {};
   revealed_.set(false);
   set_cursor(std::nullopt);
 }
 
 bool LyricsPanel::on_mouse_move(const float x, const float y) {
-  on_mouse_enter(x, y);
-  if (is_pressed() && std::hypot(x - press_.x, y - press_.y) >= kDragThreshold) {
-    clicked_at_ = {};
-    drag_requested.emit();
-    return true;
+  if (!is_pressed()) {
+    on_mouse_enter(x, y);
+    return false;
   }
-  return false;
+  // 换行会改变面板宽度，使用中心相对坐标，避免按住时窗口跟着句长跳动。
+  const auto delta = Point::make(x - width() * 0.5f - press_.x, y - height() * 0.5f - press_.y);
+  if (!dragging_ && std::hypot(delta.x, delta.y) < kDragThreshold) return false;
+  dragging_ = true;
+  clicked_at_ = {};
+  drag_requested.emit(delta);
+  return true;
 }
 
 bool LyricsPanel::on_mouse_press(const MouseButton button, const float x, const float y) {
   if (button != MouseButton::Left) return false;
-  press_ = Point::make(x, y);
+  press_ = Point::make(x - width() * 0.5f, y - height() * 0.5f);
   return true;
 }
 
 bool LyricsPanel::on_mouse_release(const MouseButton button, const float x, const float y) {
-  if (button != MouseButton::Left || !is_hovered()) return false;
+  if (button != MouseButton::Left) return false;
+  if (!is_hovered()) on_mouse_leave(x, y);
+  if (std::exchange(dragging_, false)) {
+    drag_finished.emit();
+    return true;
+  }
+  if (!is_hovered()) return false;
 #ifdef _WIN32
   const auto interval = std::chrono::milliseconds(GetDoubleClickTime());
 #else
@@ -327,6 +350,12 @@ bool LyricsPanel::on_mouse_release(const MouseButton button, const float x, cons
   return true;
 }
 
+void LyricsPanel::on_mouse_cancel(const MouseButton button) {
+  if (button != MouseButton::Left) return;
+  dragging_ = false;
+  on_mouse_leave(0.f, 0.f);
+}
+
 bool LyricsPanel::on_mouse_wheel(const float, const float delta_y) {
   if (delta_y == 0.f) return false;
   font_size_requested.emit(std::copysign(kFontSizeStep, delta_y));
@@ -342,12 +371,11 @@ LyricsWindow::LyricsWindow() :
       .on_double_click([] {
         player::bass24_player().toggle();
       })
-      .on<&LyricsPanel::drag_requested>([this] {
-        begin_move();
-#ifdef _WIN32
-        // 系统移动循环返回时，按拖动后的显示器和剩余空间重新排版。
+      .on<&LyricsPanel::drag_requested>([this](const Point delta) {
+        move_by(delta);
+      })
+      .on<&LyricsPanel::drag_finished>([this] {
         update_layout();
-#endif
       })
       .on<&LyricsPanel::font_size_requested>([this](const float delta) {
         change_font_size(delta);
@@ -359,9 +387,6 @@ LyricsWindow::LyricsWindow() :
           }),
           dsl::MenuItem("字号减小").on_click([this] {
             change_font_size(-kFontSizeStep);
-          }),
-          dsl::MenuItem("隐藏桌面歌词").on_click([this] {
-            toggle();
           }),
           dsl::MenuItem("关闭桌面歌词").on_click([this] {
             close();
@@ -509,6 +534,21 @@ void LyricsWindow::sync_ticker() {
       }
     });
   });
+}
+
+void LyricsWindow::move_by(const Point delta) {
+#ifdef _WIN32
+  // Win32 已在左键按下时捕获鼠标。直接移动，避免系统模态拖动阻塞歌词同步和绘制。
+  const auto dx = static_cast<int>(std::lround(delta.x * scale()));
+  const auto dy = static_cast<int>(std::lround(delta.y * scale()));
+  if (dx == 0 && dy == 0) return;
+  auto &native = native_window();
+  const auto [x, y, width, height] = native.native_bounds();
+  native.set_position(x + dx, y + dy);
+#else
+  // Wayland 的窗口位置由合成器管理，移动请求会立即返回。
+  begin_move();
+#endif
 }
 
 void LyricsWindow::update_layout() {
