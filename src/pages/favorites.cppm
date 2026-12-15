@@ -144,9 +144,7 @@ FavoritesPage::FavoritesPage(Widget *parent) : Border(parent) {
           .on<&SongItem::liked_changed>([this, mid = song.mid](const bool liked) {
             likes_[mid] = liked;
           })
-          .on<&SongItem::doubleClicked>([this](const SongItem *item) {
-            on_song_double_clicked(item);
-          })
+          .on<&SongItem::doubleClicked, &FavoritesPage::on_song_double_clicked>(this)
           .context_menu(
             dsl::Menu(
               dsl::MenuItem("下一首播放").on_click([this, index] {

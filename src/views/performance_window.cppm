@@ -152,7 +152,7 @@ std::string format_footer(const FrameFooter &value);
  * @param color 文字颜色
  * @return 文字节点
  */
-ui::dsl::TextNode make_label(std::string_view text, float size, Color color);
+dsl::TextNode make_label(std::string_view text, float size, Color color);
 
 /**
  * 创建绑定到字符串属性的文字节点。
@@ -161,7 +161,7 @@ ui::dsl::TextNode make_label(std::string_view text, float size, Color color);
  * @param color 文字颜色
  * @return 文字节点
  */
-ui::dsl::TextNode make_bound_label(Property<std::string> &text, float size, Color color);
+dsl::TextNode make_bound_label(Property<std::string> &text, float size, Color color);
 
 /**
  * 创建绑定到任意属性并使用格式化函数的文字节点。
@@ -174,7 +174,7 @@ ui::dsl::TextNode make_bound_label(Property<std::string> &text, float size, Colo
  * @return 文字节点
  */
 template <typename T, typename Formatter>
-ui::dsl::TextNode
+dsl::TextNode
 make_bound_label(Property<T> &text, float size, Color color, Formatter formatter) {
   return dsl::Label(text.map(formatter)).size(size).color(color);
 }
@@ -192,7 +192,7 @@ make_bound_label(Property<T> &text, float size, Color color, Formatter formatter
  * @return 水平排列的指标行
  */
 template <typename T, typename Formatter>
-ui::dsl::BoxNode make_meter_row(
+dsl::BoxNode make_meter_row(
   std::string_view name,
   Property<T> &value,
   Formatter formatter,
@@ -230,7 +230,7 @@ ui::dsl::BoxNode make_meter_row(
  * @return 垂直排列的指标单元
  */
 template <typename T, typename Formatter>
-ui::dsl::BoxNode make_kpi_cell(
+dsl::BoxNode make_kpi_cell(
   std::string_view caption,
   Property<T> &value,
   Formatter formatter,
@@ -302,7 +302,7 @@ public:
 
 private:
   /** 组合标题、指标、进度条和曲线。 */
-  ui::dsl::BoxNode build_content();
+  dsl::BoxNode build_content();
 
   theme::ColorTokens colors_; // 主题颜色
   WindowCardModel model_;     // 卡片视图模型
@@ -341,10 +341,10 @@ private:
   void sync_cards(const profiling::RenderSnapshot &snapshot);
 
   /** 组合标题行和采样状态。 */
-  ui::dsl::BoxNode build_header();
+  dsl::BoxNode build_header();
 
   /** 组合四列汇总指标。 */
-  ui::dsl::BorderNode build_summary();
+  dsl::BorderNode build_summary();
 
   theme::Theme theme_ = theme::dark_theme();                    // 工具窗口主题
   SummaryModel summary_;                                        // 汇总视图模型
@@ -441,11 +441,11 @@ std::string format_footer(const FrameFooter &value) {
   );
 }
 
-ui::dsl::TextNode make_label(const std::string_view text, const float size, const Color color) {
+dsl::TextNode make_label(const std::string_view text, const float size, const Color color) {
   return dsl::Label(text).size(size).color(color);
 }
 
-ui::dsl::TextNode
+dsl::TextNode
 make_bound_label(Property<std::string> &text, const float size, const Color color) {
   return dsl::Label(text).size(size).color(color);
 }
@@ -544,7 +544,7 @@ void WindowCard::update(const profiling::WindowStats &stats) {
   model_.update(stats, colors_);
 }
 
-ui::dsl::BoxNode WindowCard::build_content() {
+dsl::BoxNode WindowCard::build_content() {
   return dsl::VBox(Alignment::Top)
     .spacing(4.0f)(
       dsl::HBox().spacing(8.0f)(
@@ -576,7 +576,7 @@ ui::dsl::BoxNode WindowCard::build_content() {
 }
 
 PerformanceWindow::PerformanceWindow(const int width, const int height) :
-  ui::Window(width, height, "渲染性能") {
+  Window(width, height, "渲染性能") {
   set_background(theme_.colors.page);
   // 窄于设计宽度会截断汇总列和帧率，限制原生窗口的最小尺寸
   set_size_limits(420, 680);
@@ -668,7 +668,7 @@ dsl::BoxNode PerformanceWindow::build_header() {
   );
 }
 
-ui::dsl::BorderNode PerformanceWindow::build_summary() {
+dsl::BorderNode PerformanceWindow::build_summary() {
   return dsl::Border()
     .background(theme_.colors.card)
     .border(theme_.colors.border, 1.0f)

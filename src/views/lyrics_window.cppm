@@ -364,22 +364,15 @@ bool LyricsPanel::on_mouse_wheel(const float, const float delta_y) {
 
 LyricsWindow::LyricsWindow() :
   Window(kCanvasWidth, static_cast<std::uint32_t>(kMinHeight), kWindowTitle, kWindowHints) {
+  auto &audio = player::bass24_player();
   dsl::VBox(Alignment::Center)(
     dsl::Component<LyricsPanel>()
       .ref(panel_)
       .align(Alignment::Center)
-      .on_double_click([] {
-        player::bass24_player().toggle();
-      })
-      .on<&LyricsPanel::drag_requested>([this](const Point delta) {
-        move_by(delta);
-      })
-      .on<&LyricsPanel::drag_finished>([this] {
-        update_layout();
-      })
-      .on<&LyricsPanel::font_size_requested>([this](const float delta) {
-        change_font_size(delta);
-      })
+      .on_double_click<&player::AudioPlayer::toggle>(&audio)
+      .on<&LyricsPanel::drag_requested, &LyricsWindow::move_by>(this)
+      .on<&LyricsPanel::drag_finished, &LyricsWindow::update_layout>(this)
+      .on<&LyricsPanel::font_size_requested, &LyricsWindow::change_font_size>(this)
       .context_menu(
         dsl::Menu(
           dsl::MenuItem("字号增大").on_click([this] {
@@ -395,7 +388,6 @@ LyricsWindow::LyricsWindow() :
       )
   ).mount(&content());
 
-  auto &audio = player::bass24_player();
   connect(closed, [this] {
     stop_ticker();
     lifetime_.reset();
@@ -459,9 +451,9 @@ void LyricsWindow::load_lyrics(const SongInfo &song) {
     try {
       lines = qqmusic_api::song::parse_lrc(qqmusic_api::song::get_song_lyrics(mid));
     } catch (const std::exception &error) {
-      yuri::warn("加载桌面歌词失败: {}", error.what());
+      warn("加载桌面歌词失败: {}", error.what());
     }
-    ui::dispatcher.post([this, lifetime, request, lines = std::move(lines)]() mutable {
+    dispatcher.post([this, lifetime, request, lines = std::move(lines)]() mutable {
       // 窗口已销毁或切歌后迟到的歌词直接丢弃
       if (lifetime.expired() || request != request_id_) {
         return;
@@ -528,7 +520,7 @@ void LyricsWindow::sync_ticker() {
   const auto interval =
     state == player::PlaybackState::paused ? kPausedIntervalMs : kSyncIntervalMs;
   ticker_ = timer::interval(interval, [this, lifetime = std::weak_ptr(lifetime_)] {
-    ui::dispatcher.post([this, lifetime] {
+    dispatcher.post([this, lifetime] {
       if (!lifetime.expired()) {
         sync_position();
       }

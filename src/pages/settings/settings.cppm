@@ -191,9 +191,7 @@ dsl::BoxNode pages::SettingsPage::build() {
           button.set_variant(ButtonVariant::Primary);
           style_accessory_button(button, ui::theme::theme(), true);
         })
-        .on<&Button::clicked>([this] {
-          show_qr_panel();
-        })
+        .on<&Button::clicked, &SettingsPage::show_qr_panel>(this)
     ));
 
   auto qr = dsl::Component<ProfileQr>().ref(qr_).configure([this](ProfileQr &panel) {
@@ -224,7 +222,8 @@ dsl::BoxNode pages::SettingsPage::build() {
         "账号",
         dsl::VBox(Alignment::Top)(
           dsl::Switch(show_qr_).keep_alive()(
-            dsl::Case(false, std::move(account)), dsl::Case(true, std::move(qr))
+            dsl::Case(false, std::move(account)),
+            dsl::Case(true, std::move(qr))
           ),
           dsl::When(profile.logged_in).then(std::move(validity))
         )
