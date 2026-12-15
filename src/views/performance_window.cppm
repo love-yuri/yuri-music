@@ -331,6 +331,9 @@ private:
   /** 停止采样任务，已交给线程池的最后一次触发由存活标记挡下。 */
   void stop_sampler();
 
+  /** 停止采样并结束性能监控订阅。 */
+  void stop_monitoring();
+
   /**
    * 按快照同步窗口卡片。
    * @param snapshot 渲染性能快照
@@ -350,7 +353,6 @@ private:
   KeyedRepeater *card_repeater_ = nullptr;                      // 卡片列表
   std::optional<std::uint32_t> sampler_;                        // 采样定时任务
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>();   // 延迟任务使用的窗口存活标记
-  Scope events_;                                                // 本窗口拥有的信号连接
   bool monitoring_ = false;                                     // 是否已订阅性能监控
 };
 
@@ -597,16 +599,14 @@ PerformanceWindow::PerformanceWindow(const int width, const int height) :
   profiling::render_stats->begin_monitoring();
   monitoring_ = true;
 
-  events_.store(closed.connect([this] {
-    stop_sampler();
-    if (monitoring_) {
-      profiling::render_stats->end_monitoring();
-      monitoring_ = false;
-    }
-  }));
+  connect<&PerformanceWindow::stop_monitoring>(closed);
 }
 
 PerformanceWindow::~PerformanceWindow() {
+  stop_monitoring();
+}
+
+void PerformanceWindow::stop_monitoring() {
   stop_sampler();
   if (monitoring_) {
     profiling::render_stats->end_monitoring();

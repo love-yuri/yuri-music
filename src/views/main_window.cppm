@@ -105,13 +105,18 @@ private:
   /** 主窗口关闭时一并关闭辅助窗口，应用随之退出。 */
   void close_auxiliary_windows() const;
 
+  /** 渲染性能窗口关闭后，在下一次事件循环释放它。 */
+  void on_performance_closed();
+
+  /** 切换到设置页。 */
+  void show_settings_page() const;
+
   WindowBackdrop *backdrop_ = nullptr;                    // 窗口背景，铺满整个窗口
   Widget *main_area_ = nullptr;                           // 主内容与播放栏的布局容器
   NavigationView *navigation_ = nullptr;                  // 侧栏和页面容器
   components::PlayerBar *player_bar_ = nullptr;           // 底部播放栏
   std::unique_ptr<PerformanceWindow> performance_window_; // 渲染性能监测窗口
   std::unique_ptr<LyricsWindow> lyrics_window_;           // 桌面歌词窗口
-  Scope events_;                                          // 本窗口拥有的信号连接，先于辅助窗口断开
 #ifdef __linux__
   std::optional<LinuxTray> tray_; // 应用运行期间的系统托盘
   bool hidden_to_tray_ = false;   // 主窗口是否隐藏到托盘
@@ -159,9 +164,7 @@ MainWindow::MainWindow() : Window(1024, 700) {
   injector.add_singleton(player_bar_);
 
   // 主窗口是应用退出的依据，它关闭后辅助窗口不再保留
-  events_.store(closed.connect([this] {
-    close_auxiliary_windows();
-  }));
+  connect<&MainWindow::close_auxiliary_windows>(closed);
 
   // reload 界面
   store::user_profile_store->reload();
@@ -188,7 +191,7 @@ MainWindow::~MainWindow() {
 #endif
   player::bass24_player().stop();
   // 事件循环已经退出，辅助窗口随之销毁，关闭后不再需要推迟析构
-  events_.clear();
+  events().clear();
   performance_window_.reset();
   lyrics_window_.reset();
 }
@@ -206,12 +209,7 @@ void MainWindow::show_performance_window() {
   }
 
   performance_window_ = std::make_unique<PerformanceWindow>();
-  events_.store(performance_window_->closed.connect([this] {
-    // 关闭信号发出时窗口仍在释放渲染资源，推迟到下一轮事件循环再析构
-    ui::dispatcher.post([this] {
-      performance_window_.reset();
-    });
-  }));
+  connect<&MainWindow::on_performance_closed>(performance_window_->closed);
   performance_window_->show();
 }
 
@@ -219,11 +217,22 @@ void MainWindow::toggle_lyrics_window() {
   if (!lyrics_window_) {
     lyrics_window_ = std::make_unique<LyricsWindow>();
     // 歌词窗口隐藏后，播放栏的歌词按钮同步取消选中
-    events_.store(lyrics_window_->visibility_changed.connect([this](const bool visible) {
-      player_bar_->set_lyrics_active(visible);
-    }));
+    connect<&components::PlayerBar::set_lyrics_active>(
+      lyrics_window_->visibility_changed, player_bar_
+    );
   }
   lyrics_window_->toggle();
+}
+
+void MainWindow::on_performance_closed() {
+  // 关闭信号发出时窗口仍在释放渲染资源，推迟到下一轮事件循环再析构
+  ui::dispatcher.post([this] {
+    performance_window_.reset();
+  });
+}
+
+void MainWindow::show_settings_page() const {
+  navigation_->pages().show_page(kSettingsPage);
 }
 
 void MainWindow::close_auxiliary_windows() const {
@@ -269,43 +278,29 @@ void MainWindow::setup_navigation() {
   new components::UserProfileCard(&navigation);
 
   auto *const pages = &navigation_->pages();
-  events_.store(pages->page_changed.connect([this](const std::string_view id) {
-    on_page_changed(id);
-  }));
+  connect<&MainWindow::on_page_changed>(pages->page_changed);
   add_page("home", "首页", kHomeSvg, *new pages::HomePage(pages));
   add_page("recommend", "推荐", kRecommendSvg, *new pages::RecommendPage(pages));
   add_page("browse", "浏览", kBrowseSvg, *new pages::BrowsePage(pages));
   add_page("search", "搜索", kSearchSvg, *new pages::SearchPage(pages));
   auto *const library_page = new pages::LibraryPage(pages);
-  events_.store(library_page->profile_button().clicked.connect([this] {
-    navigation_->pages().show_page(kSettingsPage);
-  }));
+  connect<&MainWindow::show_settings_page>(library_page->profile_button().clicked);
   add_page("library", "音乐库", kLibrarySvg, *library_page);
   add_page("radio", "电台", kRadioSvg, *new pages::RadioPage(pages));
 
   auto *const favorites_page = new pages::FavoritesPage(pages);
   auto *const playlist = &player::playlist_player();
-  events_.store(player_bar_->previous_clicked.connect([playlist] {
-    playlist->previous();
-  }));
-  events_.store(player_bar_->next_clicked.connect([playlist] {
-    playlist->next();
-  }));
-  events_.store(player_bar_->playback_mode_changed.connect([playlist](const bool random) {
-    playlist->set_random(random);
-  }));
+  connect<&player::PlaylistPlayer::previous>(player_bar_->previous_clicked, playlist);
+  connect<&player::PlaylistPlayer::next>(player_bar_->next_clicked, playlist);
+  connect<&player::PlaylistPlayer::set_random>(player_bar_->playback_mode_changed, playlist);
   // 播放栏的歌词按钮开关桌面歌词窗口
-  events_.store(player_bar_->lyrics_clicked.connect([this] {
-    toggle_lyrics_window();
-  }));
+  connect<&MainWindow::toggle_lyrics_window>(player_bar_->lyrics_clicked);
 
   add_page("favorites", "我喜欢", kFavoritesSvg, *favorites_page);
   add_page("recent", "最近播放", kRecentSvg, *new pages::RecentPage(pages));
 
   auto *const settings_page = new pages::SettingsPage(pages);
-  events_.store(settings_page->performance_button().clicked.connect([this] {
-    show_performance_window();
-  }));
+  connect<&MainWindow::show_performance_window>(settings_page->performance_button().clicked);
   add_page(kSettingsPage, "设置", kSettingsSvg, *settings_page);
 }
 

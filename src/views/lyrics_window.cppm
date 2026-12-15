@@ -309,7 +309,6 @@ private:
   std::string song_text_;                         // 歌曲标题与歌手，没有歌词时显示
   std::uint64_t request_id_ = 0;                  // 歌词请求序号，用于丢弃切歌后迟到的结果
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的窗口存活标记
-  Scope events_;                                              // 本窗口拥有的信号连接
   bool shown_ = false;                                        // 桌面歌词是否显示
 };
 
@@ -410,25 +409,13 @@ LyricsWindow::LyricsWindow() :
       ContextMenuItem(std::string(kMenuHide)) },
     &content()
   )) {
-  events_.store(view_->drag_requested.connect([this] {
-    begin_move();
-  }));
-  events_.store(view_->menu_requested.connect([this] {
-    menu_->popup_at_cursor();
-  }));
-  events_.store(view_->font_size_requested.connect([this](const float delta) {
-    change_font_size(delta);
-  }));
-  events_.store(menu_->item_clicked.connect([this](const std::size_t index) {
-    on_menu_clicked(index);
-  }));
+  connect<&Window::begin_move>(view_->drag_requested);
+  connect<&ContextMenu::popup_at_cursor>(view_->menu_requested, menu_);
+  connect<&LyricsWindow::change_font_size>(view_->font_size_requested);
+  connect<&LyricsWindow::on_menu_clicked>(menu_->item_clicked);
   auto &audio = player::bass24_player();
-  events_.store(audio.song_changed.connect([this](const std::shared_ptr<const SongInfo> &song) {
-    on_song_changed(song);
-  }));
-  events_.store(audio.state_changed.connect([this](const player::PlaybackState state) {
-    on_state_changed(state);
-  }));
+  connect<&LyricsWindow::on_song_changed>(audio.song_changed);
+  connect<&LyricsWindow::on_state_changed>(audio.state_changed);
 
   resize_for_font();
   on_resize(content_width(), content_height());
