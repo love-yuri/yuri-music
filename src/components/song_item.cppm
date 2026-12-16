@@ -7,6 +7,7 @@ import std;
 import yuri.ui;
 import yuri.core;
 import yuri.graphics;
+import qq_music_api;
 import models;
 
 using namespace yuri;
@@ -230,6 +231,17 @@ SongItem::SongItem(const int index, const SongInfo &info, const bool is_playing,
 
   // 固定高度
   set_fixed_height(kRowHeight);
+
+  thread_manager->addTask([this] {
+    const bool versioned =
+    info_.album_pmid.starts_with(info_.album_mid) && info_.album_pmid != info_.album_mid;
+    const auto &id = versioned ? info_.album_pmid : info_.album_mid;
+    const auto data = qqmusic_api::album::get_album_cover(!versioned ? 150 : 300, id);
+    ui::dispatcher.post([this, image = graphics::Image::from_encoded(data)] {
+      set_cover(image);
+    });
+  }
+);
 }
 
 void SongItem::set_cover(ImagePtr image) {
