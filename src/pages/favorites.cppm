@@ -36,7 +36,7 @@ public:
    * @param parent 父级控件
    */
   explicit FavoritesPage(Widget *parent = nullptr);
-  
+
 private:
   /** 同一专辑的歌曲共用一次请求和一张封面。 */
   struct AlbumCover {
@@ -77,7 +77,7 @@ private:
    * 处理歌曲行双击事件。
    * @param item 被双击的歌曲行
    */
-  void on_song_double_clicked(const SongItem *item);
+  void on_song_double_clicked(const SongItem *item) const;
 
   /**
    * 根据应用级当前歌曲更新页面选中状态。
@@ -269,7 +269,7 @@ void FavoritesPage::apply_cover(
   cover.image = image;
 }
 
-void FavoritesPage::on_song_double_clicked(const SongItem *item) {
+void FavoritesPage::on_song_double_clicked(const SongItem *item) const {
   auto &player = playlist_player();
   player.set_source(playlist_source_);
   player.play(item->info().mid);
