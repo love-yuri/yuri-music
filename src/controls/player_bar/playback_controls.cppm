@@ -95,10 +95,9 @@ private:
 /** 由传输按钮行与进度行组成的播放栏中央控件。 */
 export class PlaybackControls : public Widget {
 public:
-  Signal<> previous_clicked;          // 上一首
-  Signal<> next_clicked;              // 下一首
-  Signal<bool> playback_mode_changed; // 是否切换到随机播放
-  Signal<> volume_clicked;            // 音量按钮点击
+  Signal<> previous_clicked; // 上一首
+  Signal<> next_clicked;     // 下一首
+  Signal<> volume_clicked;   // 音量按钮点击
 
   /**
    * 创建中央播放控件。
@@ -155,7 +154,10 @@ private:
   void set_volume(float volume);
 
   /** 切换顺序和随机播放。 */
-  void toggle_playback_mode();
+  void toggle_playback_mode() const;
+
+  /** 根据歌单播放器的当前模式更新按钮。 */
+  void update_mode_button() const;
 
   /** 更新播放按钮的图标与可用状态。 */
   void update_play_button() const;
@@ -168,7 +170,6 @@ private:
   TransportButton *play_ = nullptr;   // 播放主按钮
   TransportButton *volume_ = nullptr; // 音量按钮
   ProgressRow *progress_ = nullptr;   // 进度行
-  bool random_ = false;               // 是否随机播放
   bool playing_ = false;              // 是否正在播放
   bool loading_ = false;              // 是否正在加载
   bool muted_ = false;                // 是否静音
@@ -282,8 +283,11 @@ PlaybackControls::PlaybackControls(Widget *parent) :
   forwarded_signal(previous->clicked, previous_clicked);
   forwarded_signal(next->clicked, next_clicked);
   forwarded_signal(volume_->clicked, volume_clicked);
-  connect<&player::AudioPlayer::toggle>(play_->clicked, &player::bass24_player());
-  connect<&PlaybackControls::set_volume>(player::bass24_player().volume_changed);
+  auto &audio = player::bass24_player();
+  connect<&player::AudioPlayer::toggle>(play_->clicked, &audio);
+  connect<&PlaybackControls::set_volume>(audio.volume_changed);
+  set_volume(audio.volume());
+  update_mode_button();
 }
 
 void PlaybackControls::reset_progress(const std::string_view duration) {
@@ -318,10 +322,15 @@ void PlaybackControls::set_volume_popup_open(const bool open) {
   update_volume_button();
 }
 
-void PlaybackControls::toggle_playback_mode() {
-  random_ = !random_;
-  mode_->set_icon(random_ ? TransportIcon::Shuffle : TransportIcon::Repeat, random_);
-  playback_mode_changed.emit(random_);
+void PlaybackControls::toggle_playback_mode() const {
+  auto &playlist = player::playlist_player();
+  playlist.set_random(!playlist.random());
+  update_mode_button();
+}
+
+void PlaybackControls::update_mode_button() const {
+  const bool random = player::playlist_player().random();
+  mode_->set_icon(random ? TransportIcon::Shuffle : TransportIcon::Repeat, random);
 }
 
 void PlaybackControls::update_play_button() const {

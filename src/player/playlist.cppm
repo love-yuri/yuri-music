@@ -2,6 +2,7 @@ export module player:playlist;
 
 import std;
 import models;
+import store;
 import qq_music_api;
 import yuri.core;
 import :audio_player;
@@ -111,6 +112,11 @@ public:
    */
   void set_random(bool random);
 
+  /** 返回当前歌单的播放方式。 */
+  [[nodiscard]] bool random() const noexcept {
+    return random_;
+  }
+
   /** 返回当前歌单内最近的播放路径，从最早保留的一首到最新一首。 */
   [[nodiscard]] std::vector<SongInfo> history() const;
 
@@ -209,7 +215,8 @@ std::future<bool> PlaylistSource::load_more() {
 void PlaylistSource::load_all() {
 }
 
-PlaylistPlayer::PlaylistPlayer(AudioPlayer &audio) : audio_(audio) {
+PlaylistPlayer::PlaylistPlayer(AudioPlayer &audio) :
+  audio_(audio), random_(store::setting_store->random.get()) {
   scope_.store(audio_.finished.connect([this] { next(); }));
 }
 
@@ -291,6 +298,7 @@ void PlaylistPlayer::enqueue_next(const SongInfo &song) {
 
 void PlaylistPlayer::set_random(const bool random) {
   random_ = random;
+  store::setting_store->random.set(random);
 }
 
 std::vector<SongInfo> PlaylistPlayer::history() const {

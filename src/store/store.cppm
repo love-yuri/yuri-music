@@ -4,4 +4,5 @@
 
 export module store;
 
+export import :setting_store;
 export import :user_profile_store;

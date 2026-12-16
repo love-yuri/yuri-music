@@ -310,7 +310,6 @@ void MainWindow::setup_navigation(const float title_height) {
   auto *const playlist = &player::playlist_player();
   connect<&player::PlaylistPlayer::previous>(player_bar_->previous_clicked, playlist);
   connect<&player::PlaylistPlayer::next>(player_bar_->next_clicked, playlist);
-  connect<&player::PlaylistPlayer::set_random>(player_bar_->playback_mode_changed, playlist);
   // 播放栏的歌词按钮开关桌面歌词窗口
   connect<&MainWindow::toggle_lyrics_window>(player_bar_->lyrics_clicked);
 

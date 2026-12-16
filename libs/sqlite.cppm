@@ -767,7 +767,7 @@ std::pair<std::string, std::vector<Value>> Query<T>::build_select() const {
  * @return 项目数据库连接
  */
 export Database *instance() {
-  constexpr std::int64_t kSchemaVersion = 2; // 新增用户表后的数据库版本
+  constexpr std::int64_t kSchemaVersion = 6; // 按属性名存储全局配置
   constexpr std::string_view kInitScript = R"sql(
 CREATE TABLE IF NOT EXISTS song_cache (
   mid TEXT NOT NULL,
@@ -784,7 +784,13 @@ CREATE TABLE IF NOT EXISTS user (
     expires_at  INTEGER NOT NULL                  -- 有效期时间（Unix 时间戳，秒）
 );
 
-PRAGMA user_version = 2;
+DROP TABLE IF EXISTS setting;
+CREATE TABLE setting (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) WITHOUT ROWID;
+
+PRAGMA user_version = 6;
 )sql";
   static Database instance("yuri-music.db", kInitScript, kSchemaVersion); // 项目数据库服务
   return &instance;

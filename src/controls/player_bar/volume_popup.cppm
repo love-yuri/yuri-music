@@ -58,8 +58,8 @@ VolumeSliderPopup::VolumeSliderPopup() :
   slider_->set_fixed_size(30.0f, 100.0f);
   slider_->set_horizontal_alignment(HorizontalAlignment::Center);
   slider_->set_margin(Insets::from_top(12.0f));
-  slider_->set_value(1.0f);
   auto &audio = player::bass24_player();
+  slider_->set_value(audio.volume());
   connect<&player::AudioPlayer::set_volume>(slider_->value_changed, &audio);
   connect<&PlayerSlider::set_value>(audio.volume_changed, slider_);
 }

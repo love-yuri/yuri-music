@@ -156,6 +156,7 @@ FavoritesPage::FavoritesPage(Widget *parent) : Border(parent) {
       })
   );
   connect<&FavoritesPage::on_current_song_changed>(bass24_player().song_changed);
+  on_current_song_changed(bass24_player().current_song());
 
   // 只有已登录才能取到“我喜欢”歌单
   bind(store::user_profile_store->logged_in, [this](const bool logged_in) {

@@ -38,10 +38,9 @@ public:
   /** 停止重绘驱动任务并断开播放器订阅。 */
   ~PlayerBar() override;
 
-  Signal<> previous_clicked;          // 上一首
-  Signal<> next_clicked;              // 下一首
-  Signal<bool> playback_mode_changed; // 是否切换到随机播放
-  Signal<> lyrics_clicked;            // 桌面歌词开关点击
+  Signal<> previous_clicked; // 上一首
+  Signal<> next_clicked;     // 下一首
+  Signal<> lyrics_clicked;   // 桌面歌词开关点击
 
   /**
    * 同步桌面歌词开关的选中状态。
@@ -145,12 +144,13 @@ PlayerBar::PlayerBar(Widget *parent) :
   // 连接信号
   forwarded_signal(controls_->previous_clicked, previous_clicked);
   forwarded_signal(controls_->next_clicked, next_clicked);
-  forwarded_signal(controls_->playback_mode_changed, playback_mode_changed);
   forwarded_signal(actions_->lyrics_clicked, lyrics_clicked);
   connect<&PlayerBar::toggle_volume_popup>(controls_->volume_clicked);
-  connect<&PlayerBar::on_song_changed>(player::bass24_player().song_changed);
-  connect<&PlayerBar::on_state_changed>(player::bass24_player().state_changed);
-  sync_repaint_ticker();
+  auto &audio = player::bass24_player();
+  connect<&PlayerBar::on_song_changed>(audio.song_changed);
+  connect<&PlayerBar::on_state_changed>(audio.state_changed);
+  on_song_changed(audio.current_song());
+  on_state_changed(audio.state());
 }
 
 PlayerBar::~PlayerBar() {
