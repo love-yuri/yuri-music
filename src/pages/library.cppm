@@ -29,7 +29,6 @@ private:
 };
 
 LibraryPage::LibraryPage(Widget *parent) : Border(parent) {
-  set_background(0x68ffffff);
   set_padding(Insets(28.0f, 24.0f));
   auto *const content = new Widget(this);
   auto *const column = new VBoxLayout(VerticalAlignment::Top);

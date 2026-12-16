@@ -26,11 +26,10 @@ using ui::Window;
 using namespace ui::components;
 using namespace ui::layout;
 
-constexpr Color kWindowBg = from_argb(255, 238, 243, 249);    // 窗口背景色
-constexpr Color kSidebarFill = from_argb(104, 255, 255, 255); // 侧栏填充色
-constexpr Color kGlowRose = from_argb(58, 255, 82, 132);      // 玫红柔光色
-constexpr Color kGlowCyan = from_argb(46, 38, 189, 220);      // 青色柔光色
-constexpr Color kGlowAmber = from_argb(34, 255, 184, 84);     // 琥珀柔光色
+constexpr Color kWindowBg = from_argb(255, 238, 243, 249); // 窗口背景色
+constexpr Color kGlowRose = from_argb(58, 255, 82, 132);   // 玫红柔光色
+constexpr Color kGlowCyan = from_argb(46, 38, 189, 220);   // 青色柔光色
+constexpr Color kGlowAmber = from_argb(34, 255, 184, 84);  // 琥珀柔光色
 
 /**
  * 绘制带边界的柔光椭圆。
@@ -83,8 +82,11 @@ private:
   void activate_from_tray();
 #endif
 
-  /** 创建侧栏和各个页面，并绑定导航按钮。 */
-  void setup_navigation();
+  /**
+   * 创建侧栏和各个页面，并绑定导航按钮。
+   * @param title_height 标题栏占用的顶部高度
+   */
+  void setup_navigation(float title_height);
 
   /**
    * 注册页面并创建与其关联的侧栏按钮。
@@ -149,14 +151,18 @@ MainWindow::MainWindow() : Window(1024, 700) {
   navigation_->set_max_left_width(286.0f);
   navigation_->set_handle_visible(false);
 
+  // 背景和侧栏铺到窗口顶端，页面的滚动和交互区域避开窗口按钮。
+  const float title_height = install_title_bar(*this);
+  navigation_->pages().set_margin(Insets::from_top(title_height));
+
   // 通知挂在窗口的覆盖层上，从右上角出现；之后挂上的浮层和菜单绘制在它之上
   auto *const notifications = new NotificationContainer();
-  notifications->set_margin(Insets(20.0f, 16.0f));
+  notifications->set_margin(Insets(20.0f, title_height + 16.0f, 20.0f, 16.0f));
   add_overlay(notifications, { .layer = ui::OverlayLayer::Notification });
 
   player_bar_ = new components::PlayerBar(main_area_);
 
-  setup_navigation();
+  setup_navigation(title_height);
   navigation_->pages().show_page("home");
   on_resize(content_width(), content_height());
 
@@ -271,15 +277,23 @@ void MainWindow::activate_from_tray() {
 }
 #endif
 
-void MainWindow::setup_navigation() {
+void MainWindow::setup_navigation(const float title_height) {
   auto &sidebar = navigation_->sidebar();
-  sidebar.set_background(kSidebarFill);
-  sidebar.set_padding(Insets(22, 22, 22, 18));
   auto *const layout = new VBoxLayout(VerticalAlignment::Top);
   layout->set_spacing(8.0f);
   auto &navigation = navigation_->navigation();
   navigation.set_layout(layout);
-  new components::UserProfileCard(&navigation);
+
+  // 标题栏左侧的插件位放用户资料；平台不支持自绘标题栏时退回侧栏顶部。
+  auto profile = std::make_unique<components::UserProfileCard>();
+  const bool profile_in_title = set_title_bar_left_widget(*this, profile.get());
+  if (profile_in_title) {
+    profile.release();
+  } else {
+    profile.reset();
+    new components::UserProfileCard(&navigation);
+  }
+  sidebar.set_padding(Insets(22, title_height + (profile_in_title ? 10 : 22), 22, 18));
 
   auto *const pages = &navigation_->pages();
   connect<&MainWindow::on_page_changed>(pages->page_changed);
@@ -343,6 +357,11 @@ void WindowBackdrop::paint(Canvas *canvas) {
     const float line_y = static_cast<float>(row) * 58.0f + 18.0f;
     canvas->draw_rect(Rect::make_xywh(0, line_y, window_width, 1.0f), grain);
   }
+
+  // 侧栏、页面和窗口按钮共用连续的底色，滚动和切页不会在标题栏下方露出接缝。
+  canvas->draw_rect(
+    local_bounds(), ui::render::PaintDesc { .color = ui::theme::theme().colors.page }
+  );
 }
 
 void draw_blurred_oval(

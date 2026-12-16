@@ -36,13 +36,7 @@ public:
    * @param parent 父级控件
    */
   explicit FavoritesPage(Widget *parent = nullptr);
-
-  /**
-   * 绘制我喜欢背景。
-   * @param canvas Skia 绘制画布
-   */
-  void paint(Canvas *canvas) override;
-
+  
 private:
   /** 同一专辑的歌曲共用一次请求和一张封面。 */
   struct AlbumCover {
@@ -169,18 +163,6 @@ FavoritesPage::FavoritesPage(Widget *parent) : Border(parent) {
       load_more();
     }
   });
-}
-
-void FavoritesPage::paint(Canvas *canvas) {
-  Paint fill;
-  fill.set_anti_alias(true);
-  fill.set_color(from_argb(110, 255, 255, 255));
-  canvas->draw_rect(local_bounds(), fill);
-
-  Paint top_light;
-  top_light.set_anti_alias(true);
-  top_light.set_color(from_argb(34, 255, 255, 255));
-  canvas->draw_rect(Rect::make_xywh(0.0f, 0.0f, width_, 92.0f), top_light);
 }
 
 void FavoritesPage::load_more() {
