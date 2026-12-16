@@ -36,12 +36,6 @@ public:
   explicit FavoritesPage(Widget *parent = nullptr);
 
 private:
-  /** 同一专辑的歌曲共用一次请求和一张封面。 */
-  struct AlbumCover {
-    std::size_t index = 0;        // 首次出现的歌曲下标，重试时查找专辑信息
-    ui::Property<ImagePtr> image; // 可见歌曲行订阅的图片
-  };
-
   /**
    * 初始化ui
    */
@@ -162,7 +156,7 @@ void FavoritesPage::find_playlist() {
         }
       }
     } catch (const std::exception &error) {
-      yuri::warn("查找“我喜欢”歌单失败: {}", error.what());
+      warn("查找“我喜欢”歌单失败: {}", error.what());
     }
 
     ui::dispatcher.post([this, lifetime, info = std::move(info)] mutable {
@@ -173,6 +167,12 @@ void FavoritesPage::find_playlist() {
       finding_playlist_ = false;
       if (info) {
         playlist_source_ = std::make_shared<PlaylistSource>(std::move(*info));
+
+        // 此处应该判断属于哪个歌单的
+        if (bass24_player().current_song()) {
+          playlist_player().set_source(playlist_source_);
+        }
+
         playlist_source_->connect_page_loaded([this, lifetime](const std::span<SongInfo> songs) {
           // 回调返回后歌单可能继续扩容，直接把本批歌曲的快照交给 UI 线程。
           ui::dispatcher.post([this, lifetime, page = std::vector(songs.begin(), songs.end())] {

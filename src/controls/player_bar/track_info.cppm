@@ -190,11 +190,11 @@ void CoverArt::set_album(const std::string_view album_mid) {
 
   // 下载和解码在后台线程完成；控件只在 UI 线程访问，封面到达后请求一帧重绘
   thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_), mid = album_mid_] {
-    const auto data = curl::get(qqmusic_api::album::get_album_cover(300, mid));
-    if (!data || lifetime.expired()) return;
+    const auto data = qqmusic_api::album::get_album_cover(300, mid);
+    if (data.empty() || lifetime.expired()) return;
 
     ui::dispatcher.post(
-      [this, lifetime, mid, image = graphics::Image::from_encoded(*data)]() mutable {
+      [this, lifetime, mid, image = graphics::Image::from_encoded(data)] {
         // 控件已销毁，或这期间已经换成了别的专辑，迟到的封面直接丢弃
         if (lifetime.expired() || album_mid_ != mid) return;
         image_ = std::move(image);
