@@ -39,6 +39,17 @@ public:
   [[nodiscard]] bool hits_ink(float x, float y) const;
 
   /**
+   * 收集每个字形的墨迹矩形，坐标相对正文左上角；尚未绘制时没有字形坐标，不产生矩形。
+   * @param rects 接收矩形
+   */
+  void collect_ink_bounds(std::vector<Rect> &rects) const;
+
+  /** 获取描边宽度，随行高变化。 */
+  [[nodiscard]] float outline_width() const noexcept {
+    return std::clamp(line_height_ * 0.075f, 2.5f, 5.f);
+  }
+
+  /**
    * 居中绘制描边、底色和逐字填色。
    * @param canvas 目标画布
    */
@@ -156,12 +167,25 @@ bool LyricsText::hits_ink(const float x, const float y) const {
   return false;
 }
 
+void LyricsText::collect_ink_bounds(std::vector<Rect> &rects) const {
+  if (scale_ <= 0) return;
+  for (const auto &row : rows_) {
+    row.blob->ensure_fresh();
+    for (const auto &glyph : row.blob->glyphs(0, scale_)) {
+      if (glyph.w <= 0.f || glyph.h <= 0.f) continue;
+      const auto x = row.origin.x + glyph.x / scale_;
+      const auto y = row.origin.y + glyph.y / scale_;
+      rects.push_back(Rect::make_xywh(x, y, glyph.w / scale_, glyph.h / scale_));
+    }
+  }
+}
+
 void LyricsText::paint(Canvas *canvas) {
   const auto &matrix = canvas->total_matrix();
   scale_ = matrix.scale_x;
   const auto stroke = render::PaintDesc {
     .color = kOutline,
-    .stroke_width = std::clamp(line_height_ * 0.075f, 2.5f, 5.f),
+    .stroke_width = outline_width(),
     .style = PaintStyle::Stroke,
   };
   auto remaining = progress_ * static_cast<float>(count_);

@@ -1,11 +1,3 @@
-module;
-
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#endif
-
 export module lyrics_window;
 
 import std;
@@ -18,6 +10,9 @@ import yuri.graphics;
 import yuri.platform;
 import yuri.ui;
 import :text;
+#ifdef _WIN32
+import win32;
+#endif
 
 using namespace yuri;
 using namespace graphics;
@@ -78,6 +73,12 @@ public:
   void set_progress(const float progress) const {
     text_->set_progress(progress);
   }
+
+  /**
+   * 收集应当响应指针的区域，坐标相对窗口内容区：收起时只有字形及其描边，展开后是整块面板。
+   * @param rects 接收区域
+   */
+  void collect_hit_areas(std::vector<platform::InputRect> &rects) const;
 
   /**
    * 悬停时仅绘制细边框。
@@ -169,6 +170,9 @@ public:
    */
   void on_key_release(platform::Key key, platform::Modifiers modifiers) override;
 
+  /** 上一帧显示后，让原生窗口的输入区域跟上画面里的歌词、面板和菜单。 */
+  void on_frame_presented() override;
+
   Signal<bool> visibility_changed; // 显示状态变化事件
 
 private:
@@ -214,6 +218,9 @@ private:
    */
   void change_font_size(float delta);
 
+  /** 让窗口只在画了内容的地方响应指针，透明留白把点击让给下方的窗口。 */
+  void update_input_region();
+
   LyricsPanel *panel_ = nullptr;        // 歌词和悬停操作
   float font_size_ = kDefaultFontSize;  // 用户选择的字号
   std::string text_;                    // 当前显示的整句歌词或歌曲信息
@@ -222,6 +229,7 @@ private:
   std::string song_text_;               // 歌曲标题与歌手，没有歌词时显示
   std::uint64_t request_id_ = 0;        // 歌词请求序号，用于丢弃切歌后迟到的结果
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的窗口存活标记
+  std::vector<platform::InputRect> input_region_; // 上次交给原生窗口的输入区域，没有变化时不再设置
   bool shown_ = false;                                        // 桌面歌词是否显示
 };
 
@@ -242,11 +250,21 @@ skip_button(const TransportIcon icon, const Property<bool> &revealed) {
     })
     .on<&TransportButton::clicked>([previous] {
       auto &playlist = player::playlist_player();
-      if (previous)
+      if (previous) {
         playlist.previous();
-      else
+      } else {
         playlist.next();
+      }
     });
+}
+
+/**
+ * 把内容区的矩形换算成原生窗口的输入区域。
+ * @param rect 内容区逻辑像素矩形
+ * @return 输入区域
+ */
+platform::InputRect to_input_rect(const Rect &rect) noexcept {
+  return { rect.x(), rect.y(), rect.width(), rect.height() };
 }
 
 LyricsPanel::LyricsPanel(Widget *parent) : MouseWidget(parent) {
@@ -332,7 +350,7 @@ bool LyricsPanel::on_mouse_release(const MouseButton button, const float x, cons
   }
   if (!is_hovered()) return false;
 #ifdef _WIN32
-  const auto interval = std::chrono::milliseconds(GetDoubleClickTime());
+  const auto interval = std::chrono::milliseconds(win32::GetDoubleClickTime());
 #else
   constexpr auto interval = std::chrono::milliseconds(400);
 #endif
@@ -360,6 +378,23 @@ bool LyricsPanel::on_mouse_wheel(const float, const float delta_y) {
   if (delta_y == 0.f) return false;
   font_size_requested.emit(std::copysign(kFontSizeStep, delta_y));
   return true;
+}
+
+void LyricsPanel::collect_hit_areas(std::vector<platform::InputRect> &rects) const {
+  if (revealed_.get()) {
+    // 面板直接挂在内容根上，自身坐标就是内容区坐标
+    rects.push_back(to_input_rect(local_bounds().make_offset(x(), y())));
+    return;
+  }
+  // 描边画在字形位图之外，按描边的一半向外扩，看得见的笔画都能点到
+  const auto outset = text_->outline_width() * 0.5f + 1.f;
+  std::vector<Rect> glyphs;
+  text_->collect_ink_bounds(glyphs);
+  for (const auto &glyph : glyphs) {
+    rects.push_back(to_input_rect(
+      glyph.make_outset(outset, outset).make_offset(x() + text_->x(), y() + text_->y())
+    ));
+  }
 }
 
 LyricsWindow::LyricsWindow() :
@@ -413,6 +448,33 @@ void LyricsWindow::on_key_release(const platform::Key key, const platform::Modif
     case platform::Key::Right: player::playlist_player().next(); break;
     default: Window::on_key_release(key, modifiers);
   }
+}
+
+void LyricsWindow::on_frame_presented() {
+  Window::on_frame_presented();
+  update_input_region();
+}
+
+void LyricsWindow::update_input_region() {
+  // 菜单显示期间整块菜单都接收指针；覆盖层的位置记在它自己的 x、y 上
+  std::vector<platform::InputRect> areas;
+  for (const auto *overlay : overlays()) {
+    if (overlay->visible()) {
+      areas.push_back(
+        to_input_rect(overlay->local_bounds().make_offset(overlay->x(), overlay->y()))
+      );
+    }
+  }
+  panel_->collect_hit_areas(areas);
+  // 首帧之前还没有字形坐标，先让整个窗口响应
+  if (areas.empty()) {
+    areas.push_back(
+      { 0.f, 0.f, static_cast<float>(content_width()), static_cast<float>(content_height()) }
+    );
+  }
+  if (areas == input_region_) return;
+  input_region_ = areas;
+  native_window().set_input_region(areas);
 }
 
 bool LyricsWindow::toggle() {
@@ -545,12 +607,14 @@ void LyricsWindow::move_by(const Point delta) {
 
 void LyricsWindow::update_layout() {
 #ifdef _WIN32
-  const auto hwnd = static_cast<HWND>(native_window().native_handle().window);
-  MONITORINFO monitor { sizeof(MONITORINFO) };
-  RECT bounds {};
+  const auto hwnd = static_cast<win32::HWND>(native_window().native_handle().window);
+  win32::MONITORINFO monitor { sizeof(monitor) };
+  win32::RECT bounds {};
   if (
-    GetWindowRect(hwnd, &bounds)
-    && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)
+    win32::GetWindowRect(hwnd, &bounds)
+    && win32::GetMonitorInfoW(
+      win32::MonitorFromWindow(hwnd, win32::kMonitorDefaultToNearest), &monitor
+    )
   ) {
     const auto &work = monitor.rcWork;
     // 首次显示时放在工作区下方居中。之后始终以拖动后的实际中心为锚点。
@@ -567,8 +631,14 @@ void LyricsWindow::update_layout() {
     const auto width = 2 * static_cast<int>(std::ceil(size.width * scale() * 0.5f));
     const auto height =
       2 * static_cast<int>(std::ceil(std::max(kMinHeight, size.height) * scale() * 0.5f));
-    SetWindowPos(
-      hwnd, nullptr, cx - width / 2, cy - height / 2, width, height, SWP_NOACTIVATE | SWP_NOZORDER
+    win32::SetWindowPos(
+      hwnd,
+      nullptr,
+      cx - width / 2,
+      cy - height / 2,
+      width,
+      height,
+      win32::kSwpNoActivate | win32::kSwpNoZOrder
     );
     return;
   }
