@@ -481,9 +481,9 @@ void SongItem::paint(Canvas *canvas) {
     canvas->restore();
   }
 
-  cover_bg.draw(canvas);
-
   if (!draw_cover_image(canvas)) {
+    // 占位色只在没有封面时绘制，避免透过图片的半透明圆角。
+    cover_bg.draw(canvas);
     Paint coverShine;
     coverShine.set_color(from_argb(52, 255, 255, 255));
     constexpr float cover_x = kPadH + kIndexWidth + kGap;
