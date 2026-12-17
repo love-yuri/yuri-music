@@ -18,7 +18,7 @@ using namespace ui::components;
 export namespace pages {
 
 /** 提供二维码、标题、状态提示和返回按钮的扫码面板，宽时左右排列，窄时上下堆叠。 */
-class ProfileQr final : public Widget {
+class ProfileQr final : public Widget, public ui::runtime::AsyncLifetime {
 public:
   /**
    * 创建扫码面板。
@@ -26,14 +26,17 @@ public:
    */
   explicit ProfileQr(Widget *parent);
 
-  /** 等待二维码请求并停止扫码轮询。 */
+  /** 取消二维码请求和扫码轮询。 */
   ~ProfileQr() override;
 
   /** 获取返回账号设置的按钮。 */
   [[nodiscard]] Button &back_button() const;
 
   /** 获取新的登录二维码。 */
-  void start_login();
+  ui::runtime::DetachedTask start_login();
+
+  /** 面板隐藏或销毁时取消本轮登录。 */
+  void cancel_login();
 
   /**
    * 切换排列方式，并排时文字会被挤得过窄就改为上下堆叠。
@@ -67,8 +70,7 @@ private:
   StrongLabel *title_;                                        // 标题
   Label *tip_label_;                                          // 状态提示
   bool stacked_ = false;                                      // 是否上下堆叠
-  std::future<void> login_task_;                              // 获取二维码的后台任务
-  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的面板存活标记
+  std::stop_source login_stop_;                               // 本轮扫码登录的取消源
 };
 
 } // namespace pages
@@ -81,12 +83,11 @@ pages::ProfileQr::ProfileQr(Widget *parent) :
 }
 
 pages::ProfileQr::~ProfileQr() {
-  // 先让已投递、尚未执行的 UI 任务失效，再等后台任务结束
-  lifetime_.reset();
-  if (login_task_.valid()) {
-    login_task_.wait();
-    qqmusic_api::auth::cancel();
-  }
+  cancel_login();
+}
+
+void pages::ProfileQr::cancel_login() {
+  login_stop_.request_stop();
 }
 
 void pages::ProfileQr::setup_ui() {
@@ -120,48 +121,37 @@ void pages::ProfileQr::setup_ui() {
   set_preferred_height(inline_height());
 }
 
-void pages::ProfileQr::start_login() {
-  if (
-    login_task_.valid()
-    && login_task_.wait_for(std::chrono::seconds::zero()) != std::future_status::ready
-  ) {
-    return;
-  }
-
+ui::runtime::DetachedTask pages::ProfileQr::start_login() {
+  cancel_login();
+  login_stop_ = std::stop_source {};
+  const auto stop = login_stop_.get_token();
   tip_label_->set_text("请使用手机 QQ 扫一扫");
   void(qr_stack_widget_->layout<StackLayout>()->show(*qr_stack_widget_->children().front()));
-  // 请求和扫码轮询都在后台线程进行，状态回调也在轮询线程触发：
-  // 控件只在 UI 线程访问，面板销毁后迟到的结果直接丢弃
-  login_task_ = thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_)] {
-    using namespace qqmusic_api;
-    const auto result = auth::login([this, lifetime](const auth::QrStatus &status) {
-      ui::dispatcher.post([this, lifetime, status]() mutable {
-        if (!lifetime.expired()) {
-          on_login_status(status);
-        }
-      });
+
+  auto result = co_await qqmusic_api::auth::login(stop);
+  if (stop.stop_requested()) co_return;
+  auto picture = graphics::Image::from_encoded(result.image);
+  co_await ui::runtime::ui_thread();
+  if (stop.stop_requested()) co_return;
+  if (!result.success || !picture) {
+    tip_label_->set_text(result.success ? "二维码解码失败" : result.message);
+    co_return;
+  }
+  qr_code_->set_image(std::move(picture));
+  void(qr_stack_widget_->layout<StackLayout>()->show(*qr_code_));
+
+  // 轮询和授权都由 API 负责。已排队的状态通知也必须检查本轮登录是否已取消。
+  auto update = [this, stop](const qqmusic_api::auth::QrStatus &status) {
+    ui::dispatcher.post([this, stop, status] {
+      if (!stop.stop_requested()) on_login_status(status);
     });
-    if (!result.success) {
-      ui::dispatcher.post([this, lifetime, message = result.message] {
-        if (!lifetime.expired()) {
-          tip_label_->set_text(message);
-        }
-      });
-      return;
-    }
-    // 二维码在后台解码，回到 UI 线程后交给图片控件
-    const std::string_view bytes(
-      reinterpret_cast<const char *>(result.image.data()), result.image.size()
-    );
-    auto picture = graphics::Image::from_encoded(bytes);
-    ui::dispatcher.post([this, lifetime, picture = std::move(picture)]() mutable {
-      if (lifetime.expired()) {
-        return;
-      }
-      qr_code_->set_image(std::move(picture));
-      qr_stack_widget_->layout<StackLayout>()->show(*qr_code_);
-    });
-  });
+  };
+  const auto status =
+    co_await qqmusic_api::auth::wait_for_login(std::move(result.qrsig), std::move(update), stop);
+  co_await ui::runtime::ui_thread();
+  if (!stop.stop_requested()) {
+    on_login_status(status);
+  }
 }
 
 void pages::ProfileQr::on_login_status(const qqmusic_api::auth::QrStatus &status) {

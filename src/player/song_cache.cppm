@@ -4,6 +4,7 @@ import qq_music_api;
 import sqlite;
 import std;
 import yuri.core;
+import yuri.ui.runtime;
 
 using namespace qqmusic_api::song;
 namespace fs = std::filesystem;
@@ -11,7 +12,7 @@ namespace fs = std::filesystem;
 namespace player {
 
 /** 以歌曲 mid 和音源格式代码索引本地音频文件，数据库错误通过异常报告。 */
-export class SongCache {
+export class SongCache : public yuri::ui::runtime::AsyncLifetime {
 public:
   /**
    * 创建缓存中心，写入缓存时按需创建目录。
@@ -33,10 +34,9 @@ public:
    * @param mid 歌曲 mid
    * @param format 音源格式
    * @param url 已解析的歌曲下载 URL
-   * @return 缓存文件路径，下载或文件操作失败时为空路径
    */
-  [[nodiscard]] fs::path
-  store(std::string_view mid, const SongFileFormat &format, std::string_view url) const;
+  yuri::ui::runtime::DetachedTask
+  store(std::string mid, SongFileFormat format, std::string url) const;
 
 private:
   sqlite::Database *database_; // 歌曲缓存索引
@@ -78,23 +78,19 @@ fs::path SongCache::find(const std::string &mid, const SongFileFormat &format) c
   return fs::is_regular_file(path) ? path : fs::path {};
 }
 
-fs::path SongCache::store(
-  const std::string_view mid,
-  const SongFileFormat &format,
-  const std::string_view url
-) const {
-  const auto file_name = std::format("{}-{}.{}", encode_key(mid), encode_key(format.s), format.e);
+yuri::ui::runtime::DetachedTask
+SongCache::store(std::string mid, const SongFileFormat format, std::string url) const {
+  const auto *const database = database_;
+  const auto extension = std::string(format.e);
+  const auto file_name = std::format("{}-{}.{}", encode_key(mid), encode_key(format.s), extension);
   const auto path = directory_ / file_name;
-  if (!curl::download_to_file(url, path)) {
-    return {};
-  }
+  if (!co_await download_song_file(std::move(url), path)) co_return;
 
-  database_->execute(
+  database->execute(
     "INSERT INTO song_cache (mid, format, file_name) VALUES (?, ?, ?) "
     "ON CONFLICT (mid, format) DO UPDATE SET file_name = excluded.file_name",
-    { mid, format.e, std::string_view(file_name) }
+    { mid, extension, std::string_view(file_name) }
   );
-  return path;
 }
 
 /**

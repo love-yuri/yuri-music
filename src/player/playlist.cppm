@@ -5,6 +5,7 @@ import models;
 import store;
 import qq_music_api;
 import yuri.core;
+import yuri.ui.runtime;
 import :audio_player;
 import :bass24_player;
 
@@ -14,10 +15,10 @@ constexpr int kPageSize = 30; // 每次加载的歌曲数量
 
 namespace player {
 
-/** 在线程池中分页加载 QQ 音乐歌单。使用 shared_ptr 持有。 */
-export class PlaylistSource : public std::enable_shared_from_this<PlaylistSource> {
+/** 由 API 分页加载 QQ 音乐歌单，歌曲列表只在 UI 线程读写。 */
+export class PlaylistSource : public ui::runtime::AsyncLifetime {
 public:
-  Signal<std::span<SongInfo>> songs_loaded; // 追加了新一页歌曲的事件
+  Signal<std::span<const SongInfo>> songs_loaded; // 追加了新一页歌曲的事件
 
   /**
    * 创建歌单。
@@ -43,28 +44,17 @@ public:
    */
   [[nodiscard]] std::optional<std::size_t> find_song(std::string_view mid) const;
 
-  /**
-   * 在加载前连接分页通知。
-   * @param slot 后台回调，歌曲视图只在回调期间有效
-   */
-  void connect_page_loaded(std::function<void(std::span<SongInfo>)> slot);
-
-  /**
-   * 在后台加载下一页歌曲。
-   * @return 完成后报告是否追加了歌曲
-   */
-  std::future<bool> load_more();
+  /** 请求下一页，完成后在 UI 线程通知订阅者。 */
+  ui::runtime::DetachedTask load_more();
 
   /** 预留加载完整歌单的入口。 */
   void load_all();
 
 private:
-  const PlayListInfo info_;                              // 初始歌单信息
-  std::vector<SongInfo> songs_;                          // 已加载的歌曲
-  int song_count_;                                       // 歌曲总数
-  std::atomic_bool loading_ = false;                     // 是否正在加载
-  std::function<void(std::span<SongInfo>)> page_loaded_; // 分页追加回调
-  Connection page_loaded_conn_;                          // 分页追加回调连接，最后析构
+  const PlayListInfo info_;     // 初始歌单信息
+  std::vector<SongInfo> songs_; // 已加载的歌曲
+  int song_count_;              // 歌曲总数
+  bool loading_ = false;        // 是否正在加载
 };
 
 /** 管理歌单的播放顺序、插播队列和当前会话的播放历史。 */
@@ -173,43 +163,30 @@ std::optional<std::size_t> PlaylistSource::find_song(const std::string_view mid)
   return std::optional(static_cast<std::size_t>(found - songs_.begin()));
 }
 
-void PlaylistSource::connect_page_loaded(std::function<void(std::span<SongInfo>)> slot) {
-  page_loaded_ = std::move(slot);
-  page_loaded_conn_ =
-    songs_loaded.connect([this](const std::span<SongInfo> songs) { page_loaded_(songs); });
-}
+ui::runtime::DetachedTask PlaylistSource::load_more() {
+  if (loading_ || std::cmp_greater_equal(songs_.size(), song_count_)) co_return;
 
-std::future<bool> PlaylistSource::load_more() {
-  using namespace qqmusic_api::playlist;
-
-  if (loading_ || std::cmp_greater_equal(songs_.size(), song_count_)) {
-    std::promise<bool> result;
-    result.set_value(false);
-    return result.get_future();
+  const auto begin = songs_.size();
+  const auto tid = info_.tid;
+  loading_ = true;
+  std::vector<SongInfo> page;
+  try {
+    const auto result = co_await qqmusic_api::playlist::get_user_playlists_detail(
+      tid, static_cast<int>(begin), kPageSize
+    );
+    for (const auto &music : result.req_1.data.songlist) {
+      page.emplace_back(SongInfo::from_api(music));
+    }
+  } catch (const std::exception &error) {
+    yuri::error("加载歌单 {} 失败: {}", tid, error.what());
+    page.clear();
   }
 
-  loading_ = true;
-  return thread_manager->addTask([self = shared_from_this()] {
-    bool loaded = false;
-    try {
-      const auto begin = static_cast<int>(self->songs_.size());
-      const auto result = get_user_playlists_detail(self->info_.tid, begin, kPageSize);
-      const auto &page = result.req_1.data.songlist;
-      if (!page.empty()) {
-        self->songs_.reserve(self->songs_.size() + page.size());
-        for (const auto &music : page) {
-          self->songs_.emplace_back(SongInfo::from_api(music));
-        }
-        self->songs_loaded.emit(std::span(self->songs_).subspan(begin, page.size()));
-        loaded = true;
-      }
-    } catch (const std::exception &error) {
-      yuri::error("加载歌单“{}”失败: {}", self->info_.name, error.what());
-    }
-    self->loading_ = false;
-
-    return loaded;
-  });
+  co_await ui::runtime::ui_thread();
+  loading_ = false;
+  if (page.empty()) co_return;
+  songs_.append_range(std::move(page) | std::views::as_rvalue);
+  songs_loaded.emit(std::span(songs_).subspan(begin));
 }
 
 void PlaylistSource::load_all() {
@@ -217,7 +194,9 @@ void PlaylistSource::load_all() {
 
 PlaylistPlayer::PlaylistPlayer(AudioPlayer &audio) :
   audio_(audio), random_(store::setting_store->random.get()) {
-  scope_.store(audio_.finished.connect([this] { next(); }));
+  scope_.store(audio_.finished.connect([this] {
+    next();
+  }));
 }
 
 void PlaylistPlayer::set_source(const std::shared_ptr<PlaylistSource> &source) {

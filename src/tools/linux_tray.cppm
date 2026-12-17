@@ -12,6 +12,7 @@ import models;
 import player;
 import qq_music_api;
 import yuri.core;
+import yuri.ui.runtime;
 
 using namespace yuri;
 
@@ -87,7 +88,7 @@ GVariant *menu_properties(gint id, GVariant *names);
  */
 GVariant *menu_layout(gint id, gint depth, GVariant *names);
 
-export class LinuxTray final {
+export class LinuxTray final : public ui::runtime::AsyncLifetime {
 public:
   /**
    * 在独立的 GLib 上下文中注册 Linux 托盘图标和菜单。
@@ -129,9 +130,9 @@ private:
 
   /**
    * 为当前歌曲后台加载歌词。
-   * @param song 当前歌曲信息
+   * @param mid 当前歌曲标识
    */
-  void request_lyrics(const std::shared_ptr<const SongInfo> &song);
+  ui::runtime::DetachedTask request_lyrics(std::string mid);
 
   /** 返回当前进度对应的歌词。 */
   [[nodiscard]] std::string current_lyric() const;
@@ -203,11 +204,11 @@ LinuxTray::LinuxTray(std::function<void()> on_activate, std::function<void()> on
   on_activate_(std::move(on_activate)), on_exit_(std::move(on_exit)), lyrics_(),
   worker_([this](const std::stop_token stop) { run(stop); }) {
   auto &audio = player::bass24_player();
-  scope_.store(audio.song_changed.connect(
-    [this](const std::shared_ptr<const SongInfo> &song) { request_lyrics(song); }
-  ));
+  scope_.store(audio.song_changed.connect([this](const std::shared_ptr<const SongInfo> &song) {
+    if (song) request_lyrics(song->mid);
+  }));
   if (const auto song = audio.current_song()) {
-    request_lyrics(song);
+    request_lyrics(song->mid);
   }
 }
 
@@ -222,15 +223,12 @@ bool LinuxTray::registered() const {
   return registered_.load();
 }
 
-void LinuxTray::request_lyrics(const std::shared_ptr<const SongInfo> &song) {
+ui::runtime::DetachedTask LinuxTray::request_lyrics(std::string mid) {
   const auto snapshot = std::make_shared<LyricSnapshot>();
   lyrics_.store(snapshot);
-  thread_manager->addTask([mid = song->mid, pending = std::weak_ptr(snapshot)] {
-    if (const auto target = pending.lock()) {
-      target->lines = qqmusic_api::song::parse_lrc(qqmusic_api::song::get_song_lyrics(mid));
-      target->ready.store(true, std::memory_order_release);
-    }
-  });
+  const auto text = co_await qqmusic_api::song::get_song_lyrics(std::move(mid));
+  snapshot->lines = qqmusic_api::song::parse_lrc(text);
+  snapshot->ready.store(true, std::memory_order_release);
 }
 
 std::string LinuxTray::current_lyric() const {

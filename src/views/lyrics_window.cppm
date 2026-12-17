@@ -152,7 +152,7 @@ private:
 };
 
 /** 透明置顶的桌面歌词窗口。 */
-export class LyricsWindow final : public Window {
+export class LyricsWindow final : public Window, public ui::runtime::AsyncLifetime {
 public:
   /** 创建初始隐藏的桌面歌词窗口。 */
   LyricsWindow();
@@ -190,9 +190,9 @@ private:
 
   /**
    * 在后台加载歌曲歌词。
-   * @param song 正在播放的歌曲
+   * @param mid 正在播放的歌曲标识
    */
-  void load_lyrics(const SongInfo &song);
+  runtime::DetachedTask load_lyrics(std::string mid);
 
   /** 按播放进度刷新当前这一行歌词。 */
   void sync_position();
@@ -495,7 +495,7 @@ void LyricsWindow::on_song_changed(const std::shared_ptr<const SongInfo> &song) 
     return;
   }
   song_text_ = std::format("{} - {}", song->title, song->artist);
-  load_lyrics(*song);
+  load_lyrics(song->mid);
   sync_position();
 }
 
@@ -505,25 +505,15 @@ void LyricsWindow::on_state_changed(const player::PlaybackState) {
   sync_ticker();
 }
 
-void LyricsWindow::load_lyrics(const SongInfo &song) {
+runtime::DetachedTask LyricsWindow::load_lyrics(std::string mid) {
   lines_.clear();
   const auto request = ++request_id_;
-  thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_), mid = song.mid, request] {
-    std::vector<LrcLine> lines;
-    try {
-      lines = qqmusic_api::song::parse_lrc(qqmusic_api::song::get_song_lyrics(mid));
-    } catch (const std::exception &error) {
-      warn("加载桌面歌词失败: {}", error.what());
-    }
-    dispatcher.post([this, lifetime, request, lines = std::move(lines)]() mutable {
-      // 窗口已销毁或切歌后迟到的歌词直接丢弃
-      if (lifetime.expired() || request != request_id_) {
-        return;
-      }
-      lines_ = std::move(lines);
-      sync_position();
-    });
-  });
+  const auto text = co_await qqmusic_api::song::get_song_lyrics(std::move(mid));
+  auto lines = qqmusic_api::song::parse_lrc(text);
+  co_await runtime::ui_thread();
+  if (!lifetime_ || request != request_id_) co_return;
+  lines_ = std::move(lines);
+  sync_position();
 }
 
 void LyricsWindow::sync_position() {

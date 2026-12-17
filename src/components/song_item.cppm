@@ -128,7 +128,7 @@ private:
    * 在后台下载并解码封面，回到 UI 线程后更新仍存活的歌曲行。
    * @param mid 由协程独立持有的专辑标识
    */
-  ui::runtime::Task<> load_cover(std::string mid);
+  ui::runtime::DetachedTask load_cover(std::string mid);
 
   /** 根据各动画通道合成最终背景色 */
   [[nodiscard]] Color computeBackgroundColor() const noexcept;
@@ -243,9 +243,9 @@ SongItem::SongItem(const int index, const SongInfo &info, const bool is_playing,
   }
 }
 
-ui::runtime::Task<> SongItem::load_cover(const std::string mid) {
-  co_await ui::runtime::background();
-  auto image = graphics::Image::from_encoded(qqmusic_api::album::get_album_cover(150, mid));
+ui::runtime::DetachedTask SongItem::load_cover(const std::string mid) {
+  auto image = graphics::Image::from_encoded(co_await qqmusic_api::album::get_album_cover(150, mid));
+  if (!image) co_return;
   co_await ui::runtime::ui_thread();
   set_cover(std::move(image));
 }

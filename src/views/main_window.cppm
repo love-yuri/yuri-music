@@ -141,6 +141,9 @@ private:
 MainWindow::MainWindow() : Window(1024, 700) {
   set_background(kWindowBg);
 
+  // reload 界面
+  store::user_profile_store->reload();
+
   // 内容根控件不使用布局：背景铺在最下面，主区域叠在它上面，两者都跟随窗口尺寸
   auto &content = this->content();
   backdrop_ = new WindowBackdrop(&content);
@@ -171,10 +174,6 @@ MainWindow::MainWindow() : Window(1024, 700) {
 
   // 主窗口是应用退出的依据，它关闭后辅助窗口不再保留
   connect<&MainWindow::close_auxiliary_windows>(closed);
-
-  // reload 界面
-  store::user_profile_store->reload();
-
 #ifdef __linux__
   tray_.emplace(
     [this] {

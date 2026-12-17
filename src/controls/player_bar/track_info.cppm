@@ -23,7 +23,7 @@ constexpr float kTrackInfoSpacing = 14.0f;  // 封面与文字的间距
 constexpr float kMinimumLabelWidth = 40.0f; // 保留能显示部分曲名的宽度
 
 /** 专辑封面，下载时显示占位图。 */
-class CoverArt : public Widget {
+class CoverArt : public Widget, public ui::runtime::AsyncLifetime {
 public:
   /**
    * 创建专辑封面。
@@ -49,10 +49,15 @@ public:
   static constexpr float kSize = 52.0f; // 封面边长
 
 private:
-  std::string album_mid_;                                     // 当前专辑
-  ImagePtr image_;                                            // 封面，只在 UI 线程读写
-  RenderSvg icon_ { "resources/svg/play.svg" };               // 封面占位图标
-  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的控件存活标记
+  /**
+   * 异步下载封面，播放曲目改变后丢弃旧结果。
+   * @param mid 请求发起时的专辑标识
+   */
+  ui::runtime::DetachedTask load_cover(std::string mid);
+
+  std::string album_mid_;                       // 当前专辑
+  ImagePtr image_;                              // 封面，只在 UI 线程读写
+  RenderSvg icon_ { "resources/svg/play.svg" }; // 封面占位图标
 };
 
 /** 歌曲信息中的粗体标题控件。 */
@@ -109,7 +114,7 @@ public:
 
 private:
   SongTitle *title_;  // 曲名
-  Label *artist_;      // 歌手名
+  Label *artist_;     // 歌手名
   float opacity_ = 1; // 文字淡入透明度
 };
 
@@ -186,22 +191,17 @@ void CoverArt::set_album(const std::string_view album_mid) {
   album_mid_ = album_mid;
   image_.reset();
   request_repaint();
-  if (album_mid.empty()) return;
+  if (!album_mid_.empty()) load_cover(album_mid_);
+}
 
-  // 下载和解码在后台线程完成；控件只在 UI 线程访问，封面到达后请求一帧重绘
-  thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_), mid = album_mid_] {
-    const auto data = qqmusic_api::album::get_album_cover(300, mid);
-    if (data.empty() || lifetime.expired()) return;
-
-    ui::dispatcher.post(
-      [this, lifetime, mid, image = graphics::Image::from_encoded(data)] {
-        // 控件已销毁，或这期间已经换成了别的专辑，迟到的封面直接丢弃
-        if (lifetime.expired() || album_mid_ != mid) return;
-        image_ = std::move(image);
-        request_repaint();
-      }
-    );
-  });
+ui::runtime::DetachedTask CoverArt::load_cover(const std::string mid) {
+  auto image =
+    graphics::Image::from_encoded(co_await qqmusic_api::album::get_album_cover(300, mid));
+  if (!image) co_return;
+  co_await ui::runtime::ui_thread();
+  if (album_mid_ != mid) co_return;
+  image_ = std::move(image);
+  request_repaint();
 }
 
 SongTitle::SongTitle(Widget *parent) : Widget(parent) {

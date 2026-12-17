@@ -45,7 +45,7 @@ public:
 export namespace pages {
 
 /** 管理 QQ 音乐登录和开发工具入口的设置页，内容是居中的单列分组列表，超过一屏时滚动。 */
-class SettingsPage final : public ScrollArea {
+class SettingsPage final : public ScrollArea, public ui::runtime::AsyncLifetime {
 public:
   /**
    * 创建设置页面。
@@ -72,7 +72,7 @@ private:
   void show_qr_panel();
 
   /** 刷新登录有效期并提示结果。 */
-  void refresh_validity() const;
+  ui::runtime::DetachedTask refresh_validity() const;
 
   /** 返回账号设置。 */
   void show_account_panel();
@@ -204,7 +204,7 @@ dsl::BoxNode pages::SettingsPage::build() {
   auto validity = dsl::Component<ProfileValidity>().configure([this](ProfileValidity &row) {
     style_accessory_button(row.refresh_button(), ui::theme::theme(), false);
     row.connect(row.refresh_button().clicked, [this] {
-      refresh_validity();
+      static_cast<void>(refresh_validity());
     });
     row.set_remaining_text(format_remaining_time(qqmusic_session->expires_in()));
     row.connect(store::user_profile_store->user_changed, [&row](const User &) {
@@ -216,7 +216,7 @@ dsl::BoxNode pages::SettingsPage::build() {
     .spacing(style::kGroupSpacing)(
       dsl::Component<StrongLabel>("设置").configure([](StrongLabel &title) {
         title.set_font_size(style::kTitleSize);
-        title.set_color(ui::theme::theme().colors.text_title);
+        title.set_color(theme::theme().colors.text_title);
       }),
       group(
         "账号",
@@ -281,26 +281,25 @@ void pages::SettingsPage::show_qr_panel() {
   qr_->start_login();
 }
 
-void pages::SettingsPage::refresh_validity() const {
-  thread_manager->addTask([] {
-    try {
-      const auto res = qqmusic_api::auth::refresh();
-      const bool refreshed = store::user_profile_store->reset_cookie(res.cookie);
-      const auto &notifications = NotificationService::service();
-      if (refreshed) {
-        notifications.notify("登录有效期已刷新", NotificationType::Success);
-      } else {
-        notifications.notify("刷新登录有效期失败，请重新扫码登录", NotificationType::Error);
-      }
-    } catch (const std::exception &error) {
-      yuri::warn("刷新 QQ 音乐登录有效期失败: {}", error.what());
-      NotificationService::service().notify(
-        "刷新登录有效期失败，请稍后重试", NotificationType::Error
-      );
-    }
-  });
+runtime::DetachedTask pages::SettingsPage::refresh_validity() const {
+  const auto cookie = qqmusic_session->credentials().cookie;
+  qqmusic_api::auth::RefreshResult result;
+  try {
+    result = co_await qqmusic_api::auth::refresh();
+  } catch (const std::exception &error) {
+    warn("刷新 QQ 音乐登录有效期失败: {}", error.what());
+  }
+  co_await runtime::ui_thread();
+  if (cookie != qqmusic_session->credentials().cookie) co_return;
+  const auto &notifications = NotificationService::service();
+  if (result.success && store::user_profile_store->reset_cookie(result.cookie)) {
+    notifications.notify("登录有效期已刷新", NotificationType::Success);
+  } else {
+    notifications.notify("刷新登录有效期失败，请稍后重试", NotificationType::Error);
+  }
 }
 
 void pages::SettingsPage::show_account_panel() {
+  if (qr_) qr_->cancel_login();
   show_qr_ = false;
 }

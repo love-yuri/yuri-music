@@ -18,7 +18,7 @@ using namespace qqmusic_api::radio;
 
 namespace pages {
 
-export class RecommendPage : public Border {
+export class RecommendPage : public Border, public ui::runtime::AsyncLifetime {
 public:
   /**
    * 创建推荐页面。
@@ -32,7 +32,6 @@ private:
   Label *title_ = new Label("推荐", content_);                      // 页面标题
   Label *subtitle_ = new Label("每日推荐", content_);               // 页面副标题
   ScrollArea *song_list_ = new ScrollArea(content_);                // 歌曲列表
-  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>();       // 延迟任务使用的页面存活标记
 
   /**
    * 初始化页面布局。
@@ -40,7 +39,7 @@ private:
   void setup_ui();
 
   /** 在后台取每日推荐歌曲，控件只在 UI 线程创建。 */
-  void load_songs();
+  ui::runtime::DetachedTask load_songs();
 
   /**
    * 为每首推荐歌曲创建一行：序号、封面和歌名。
@@ -53,7 +52,7 @@ private:
    * @param image 接收封面的图片控件
    * @param album_mid 专辑标识
    */
-  void load_cover(Image *image, std::string album_mid);
+  ui::runtime::DetachedTask load_cover(Image *image, std::string album_mid);
 };
 
 RecommendPage::RecommendPage(Widget *parent) : Border(parent) {
@@ -76,16 +75,10 @@ void RecommendPage::setup_ui() {
   load_songs();
 }
 
-void RecommendPage::load_songs() {
-  // 网络请求在后台线程完成，歌曲行和它们的子控件只在 UI 线程创建
-  thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_)] {
-    auto songs = get_daily_recommend().songs;
-    ui::dispatcher.post([this, lifetime, songs = std::move(songs)]() mutable {
-      if (!lifetime.expired()) {
-        show_songs(songs);
-      }
-    });
-  });
+ui::runtime::DetachedTask RecommendPage::load_songs() {
+  const auto result = co_await get_daily_recommend();
+  co_await ui::runtime::ui_thread();
+  show_songs(result.songs);
 }
 
 void RecommendPage::show_songs(const std::vector<SonglistType> &songs) {
@@ -117,21 +110,13 @@ void RecommendPage::show_songs(const std::vector<SonglistType> &songs) {
   }
 }
 
-void RecommendPage::load_cover(Image *image, std::string album_mid) {
-  thread_manager->addTask(
-    [image, album_mid = std::move(album_mid), lifetime = std::weak_ptr(lifetime_)] {
-      const auto image_url = qqmusic_api::album::get_album_cover(300, album_mid);
-      const auto image_data = curl::get(image_url);
-      // 图片在后台解码；控件只在 UI 线程访问，页面销毁后迟到的封面直接丢弃
-      if (!image_data || lifetime.expired()) return;
-      auto picture = graphics::Image::from_encoded(*image_data);
-      ui::dispatcher.post([image, lifetime, picture = std::move(picture)]() mutable {
-        if (!lifetime.expired()) {
-          image->set_image(std::move(picture));
-        }
-      });
-    }
-  );
+ui::runtime::DetachedTask RecommendPage::load_cover(Image *image, const std::string album_mid) {
+  if (album_mid.empty()) co_return;
+  auto picture =
+    graphics::Image::from_encoded(co_await qqmusic_api::album::get_album_cover(300, album_mid));
+  if (!picture) co_return;
+  co_await ui::runtime::ui_thread();
+  image->set_image(std::move(picture));
 }
 
 } // namespace pages

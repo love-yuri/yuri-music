@@ -68,10 +68,14 @@ public:
   [[nodiscard]] double duration() const override;
 
 private:
+  /** 恢复上次播放的歌曲。
+   * @param mid 上次播放的歌曲标识
+   */
+  ui::runtime::DetachedTask restore_song(std::string mid);
+
   bass24::Bass24 bass_;                                       // BASS 音频流
   std::optional<AudioSource> source_;                         // 停止后可以重新打开的音源
   float volume_ = 1.0f;                                       // 已应用到播放器的音量
-  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 异步恢复时检查播放器是否存活
 };
 
 Bass24Player::Bass24Player() {
@@ -79,21 +83,18 @@ Bass24Player::Bass24Player() {
   const auto &mid = store::setting_store->last_song_mid.get();
   if (mid.empty()) return;
 
-  // 加载上次正在播放的歌曲
-  thread_manager->addTask([this, mid, lifetime = std::weak_ptr(lifetime_)] {
-    try {
-      const auto track = get_song_info(mid);
-      if (!track) return;
-      auto song = std::make_shared<const SongInfo>(SongInfo::from_api(*track));
-      ui::dispatcher.post([this, lifetime, song = std::move(song)] {
-        // 用户已选歌时，迟到的恢复请求不能覆盖当前歌曲。
-        if (lifetime.expired() || current_song()) return;
-        set_current_song(song);
-      });
-    } catch (const std::exception &error) {
-      warn("恢复上次播放的歌曲失败: {}", error.what());
-    }
-  });
+  restore_song(mid);
+}
+
+ui::runtime::DetachedTask Bass24Player::restore_song(const std::string mid) {
+  const auto track = co_await get_song_info(mid);
+  if (!track) co_return;
+  const auto song = std::make_shared<const SongInfo>(SongInfo::from_api(*track));
+  co_await ui::runtime::ui_thread();
+  // 用户已选歌时，迟到的恢复请求不能覆盖当前歌曲。
+  if (!current_song()) {
+    set_current_song(song);
+  }
 }
 
 void Bass24Player::play_song(const SongInfo &song_info, AudioSource source) {

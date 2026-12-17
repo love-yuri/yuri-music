@@ -32,7 +32,7 @@ export enum class PlaybackState {
 };
 
 /** 音频播放接口。播放控制和信号处理在 UI 线程执行。 */
-export class AudioPlayer {
+export class AudioPlayer : public ui::runtime::AsyncLifetime {
 public:
   Signal<PlaybackState> state_changed;                  // 播放状态变化事件
   Signal<std::shared_ptr<const SongInfo>> song_changed; // 当前正在播放的歌曲发生变化
@@ -47,7 +47,7 @@ public:
    * 优先使用本地缓存（file），否则使用网络 URL 并缓存。
    * @param song_info 歌曲信息
    */
-  void play_song_auto(const SongInfo &song_info);
+  ui::runtime::DetachedTask play_song_auto(SongInfo song_info);
 
   /**
    * 播放并替换当前歌曲。
@@ -116,6 +116,7 @@ protected:
   void set_current_song(const std::shared_ptr<const SongInfo> &song_info);
 
 private:
+  std::uint64_t play_request_ = 0;                            // 仅最新选曲请求可以开始播放
   std::atomic<PlaybackState> state_ = PlaybackState::stopped; // 当前播放状态
   std::shared_ptr<const SongInfo> current_song_;              // 当前歌曲信息
 };
@@ -147,50 +148,34 @@ std::vector<SongFileFormat> preferred_formats(const SongInfo &info) {
   return formats;
 }
 
-/**
- * 优先查找本地缓存，缓存未命中时解析网络音源。
- * @param song 歌曲信息
- * @return 可用音源及其格式
- */
-std::optional<std::pair<AudioSource, SongFileFormat>> resolve_source(const SongInfo &song) {
-  const auto formats = preferred_formats(song);
+ui::runtime::DetachedTask AudioPlayer::play_song_auto(SongInfo song_info) {
+  const auto request = ++play_request_;
+  // 本地文件和 SQLite 查询在工作线程执行。
+  co_await ui::runtime::background();
+  const auto formats = preferred_formats(song_info);
   for (const auto &format : formats) {
-    if (auto path = song_cache->find(song.mid, format); !path.empty()) {
-      return std::pair { AudioSource(std::move(path)), format };
+    if (auto path = song_cache->find(song_info.mid, format); !path.empty()) {
+      co_await ui::runtime::ui_thread();
+      if (request == play_request_) play_song(song_info, std::move(path));
+      co_return;
     }
   }
 
   for (const auto &format : formats) {
-    if (auto url = get_song_download_url(song.mid, format); !url.empty()) {
-      return std::pair { AudioSource(std::move(url)), format };
-    }
+    auto url = co_await get_song_download_url(song_info.mid, format);
+    if (url.empty()) continue;
+    co_await ui::runtime::ui_thread();
+    if (request != play_request_) co_return;
+    play_song(song_info, url);
+    song_cache->store(song_info.mid, format, std::move(url));
+    co_return;
   }
-  return std::nullopt;
-}
 
-void AudioPlayer::play_song_auto(const SongInfo &song_info) {
-  thread_manager->addTask([this, song = song_info] {
-    try {
-      const auto resolved = resolve_source(song);
-      if (!resolved) {
-        yuri::warn("未找到可用音源: {}", song.title);
-        ui::components::NotificationService::service().notify(
-          std::format("未找到可用音源：{}", song.title), ui::components::NotificationType::Warning
-        );
-        return;
-      }
-
-      const auto &[source, format] = *resolved;
-      ui::dispatcher.post([this, song, source = source] mutable {
-        play_song(song, std::move(source));
-      });
-      if (const auto *url = std::get_if<std::string>(&source)) {
-        static_cast<void>(song_cache->store(song.mid, format, *url));
-      }
-    } catch (const std::exception &error) {
-      yuri::warn("处理歌曲音源失败（{}）: {}", song.title, error.what());
-    }
-  });
+  co_await ui::runtime::ui_thread();
+  if (request != play_request_) co_return;
+  ui::components::NotificationService::service().notify(
+    std::format("未找到可用音源：{}", song_info.title), ui::components::NotificationType::Warning
+  );
 }
 
 void AudioPlayer::toggle() {

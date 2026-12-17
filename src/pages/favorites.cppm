@@ -27,7 +27,7 @@ constexpr std::string_view kFavoritesName = "我喜欢"; // “我喜欢”歌�
 
 export namespace pages {
 
-class FavoritesPage : public ui::components::Border {
+class FavoritesPage : public ui::components::Border, public ui::runtime::AsyncLifetime {
 public:
   /**
    * 创建我喜欢页面。
@@ -45,7 +45,7 @@ private:
   void load_more();
 
   /** 在后台查找“我喜欢”歌单。 */
-  void find_playlist();
+  ui::runtime::DetachedTask find_playlist();
 
   /**
    * 将新加载的歌曲添加到列表。
@@ -65,11 +65,10 @@ private:
    */
   void on_current_song_changed(const std::shared_ptr<const SongInfo> &info);
 
-  std::shared_ptr<PlaylistSource> playlist_source_;           // 页面展示的“我喜欢”歌单
-  ui::Property<std::vector<SongInfo>> songs_;                 // 已加载的全部歌曲
-  ui::Property<std::string> current_song_mid_;                // 当前播放歌曲标识
-  bool finding_playlist_ = false;                             // 是否正在查找歌单
-  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的页面存活标记
+  std::shared_ptr<PlaylistSource> playlist_source_; // 页面展示的“我喜欢”歌单
+  ui::Property<std::vector<SongInfo>> songs_;       // 已加载的全部歌曲
+  ui::Property<std::string> current_song_mid_;      // 当前播放歌曲标识
+  bool finding_playlist_ = false;                   // 是否正在查找歌单
 };
 
 FavoritesPage::FavoritesPage(Widget *parent) : Border(parent) {
@@ -138,51 +137,30 @@ void FavoritesPage::load_more() {
   }
 }
 
-void FavoritesPage::find_playlist() {
-  if (finding_playlist_) {
-    return;
+ui::runtime::DetachedTask FavoritesPage::find_playlist() {
+  if (finding_playlist_) co_return;
+  finding_playlist_ = true;
+  std::optional<PlayListInfo> info;
+  const auto result = co_await qqmusic_api::playlist::get_user_playlists();
+  for (const auto &value : result.data.disslist) {
+    if (value.diss_name == kFavoritesName) {
+      info = PlayListInfo::from_api(value);
+      break;
+    }
   }
 
-  finding_playlist_ = true;
-  thread_manager->addTask([this, lifetime = std::weak_ptr(lifetime_)] {
-    std::optional<PlayListInfo> info;
-    try {
-      for (const auto &value : qqmusic_api::playlist::get_user_playlists().data.disslist) {
-        if (value.diss_name == kFavoritesName) {
-          info = PlayListInfo::from_api(value);
-          break;
-        }
-      }
-    } catch (const std::exception &error) {
-      warn("查找“我喜欢”歌单失败: {}", error.what());
-    }
+  co_await ui::runtime::ui_thread();
+  finding_playlist_ = false;
+  if (!info) co_return;
+  playlist_source_ = std::make_shared<PlaylistSource>(std::move(*info));
 
-    ui::dispatcher.post([this, lifetime, info = std::move(info)] mutable {
-      if (lifetime.expired()) {
-        return;
-      }
+  // 此处应该判断属于哪个歌单的
+  if (bass24_player().current_song()) {
+    playlist_player().set_source(playlist_source_);
+  }
 
-      finding_playlist_ = false;
-      if (info) {
-        playlist_source_ = std::make_shared<PlaylistSource>(std::move(*info));
-
-        // 此处应该判断属于哪个歌单的
-        if (bass24_player().current_song()) {
-          playlist_player().set_source(playlist_source_);
-        }
-
-        playlist_source_->connect_page_loaded([this, lifetime](const std::span<SongInfo> songs) {
-          // 回调返回后歌单可能继续扩容，直接把本批歌曲的快照交给 UI 线程。
-          ui::dispatcher.post([this, lifetime, page = std::vector(songs.begin(), songs.end())] {
-            if (!lifetime.expired()) {
-              show_loaded_songs(page);
-            }
-          });
-        });
-        load_more();
-      }
-    });
-  });
+  connect<&FavoritesPage::show_loaded_songs>(playlist_source_->songs_loaded);
+  load_more();
 }
 
 void FavoritesPage::show_loaded_songs(const std::span<const SongInfo> songs) {
