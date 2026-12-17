@@ -69,7 +69,7 @@ export namespace components {
  *
  *   base(playing/transparent) → select 层 → hover 层 → press 层
  */
-class SongItem : public MouseWidget {
+class SongItem : public MouseWidget, public ui::runtime::AsyncLifetime {
 public:
   /** 创建歌曲行组件 */
   SongItem(int index, const SongInfo &info, bool is_playing = false, Widget *parent = nullptr);
@@ -124,6 +124,12 @@ protected:
   bool on_mouse_release(MouseButton button, float x, float y) override;
 
 private:
+  /**
+   * 在后台下载并解码封面，回到 UI 线程后更新仍存活的歌曲行。
+   * @param mid 由协程独立持有的专辑标识
+   */
+  ui::runtime::Task<> load_cover(std::string mid);
+
   /** 根据各动画通道合成最终背景色 */
   [[nodiscard]] Color computeBackgroundColor() const noexcept;
 
@@ -187,7 +193,7 @@ private:
 SongItem::SongItem(const int index, const SongInfo &info, const bool is_playing, Widget *parent) :
   MouseWidget(parent), index_text(std::to_string(index + 1)), title_text(info.title),
   artist_text(info.artist), album_text(info.album_name), duration_text(info.duration_text()),
-  info_(std::move(info)), is_playing(is_playing) {
+  info_(info), is_playing(is_playing) {
   constexpr Color palette[] = {
     from_argb(255, 255, 99, 132), from_argb(255, 42, 140, 233),  from_argb(255, 16, 178, 180),
     from_argb(255, 245, 155, 54), from_argb(255, 128, 111, 232),
@@ -232,16 +238,16 @@ SongItem::SongItem(const int index, const SongInfo &info, const bool is_playing,
   // 固定高度
   set_fixed_height(kRowHeight);
 
-  thread_manager->addTask([this] {
-    const bool versioned =
-    info_.album_pmid.starts_with(info_.album_mid) && info_.album_pmid != info_.album_mid;
-    const auto &id = versioned ? info_.album_pmid : info_.album_mid;
-    const auto data = qqmusic_api::album::get_album_cover(!versioned ? 150 : 300, id);
-    ui::dispatcher.post([this, image = graphics::Image::from_encoded(data)] {
-      set_cover(image);
-    });
+  if (!info_.album_mid.empty()) {
+    load_cover(info_.album_mid);
   }
-);
+}
+
+ui::runtime::Task<> SongItem::load_cover(const std::string mid) {
+  co_await ui::runtime::background();
+  auto image = graphics::Image::from_encoded(qqmusic_api::album::get_album_cover(150, mid));
+  co_await ui::runtime::ui_thread();
+  set_cover(std::move(image));
 }
 
 void SongItem::set_cover(ImagePtr image) {

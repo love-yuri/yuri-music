@@ -102,9 +102,7 @@ void FavoritesPage::setup_ui() {
         .overscan(4)
         .key(&SongInfo::mid)
         .item([this](const SongInfo &song, const std::size_t index) {
-          auto info = song;
-          auto row = Component<SongItem>(static_cast<int>(index), std::move(info), false);
-          return std::move(row)
+          return Component<SongItem>(static_cast<int>(index), std::cref(song), false)
             .property<&SongItem::setSelected>(current_song_mid_ == song.mid)
             .on<&SongItem::doubleClicked, &FavoritesPage::on_song_double_clicked>(this)
             .context_menu(Menu(
