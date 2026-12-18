@@ -146,10 +146,23 @@ void PlayerBar::on_state_changed(const player::PlaybackState state) {
   using player::PlaybackState;
   controls_->set_state(state);
   actions_->set_quality(player::bass24_player().quality());
-  if (state == PlaybackState::playing) {
+  if (state == PlaybackState::fetching) {
+    // 远端歌曲还没有标题和封面，先给出切歌反馈。
+    track_->set_song(SongInfo { .title = "正在加载歌曲…" });
+    progress_->set_duration(0);
+    progress_->set_position(0);
+    set_visible(true);
+  } else if (state == PlaybackState::playing) {
     progress_->set_duration(player::bass24_player().duration());
     sync_playback_position();
   } else if (state == PlaybackState::stopped) {
+    // 取歌失败或被取消时恢复原曲，移除等待提示。
+    const auto song = player::bass24_player().current_song();
+    if (song)
+      on_song_changed(song);
+    else
+      set_visible(false);
+  } else if (state == PlaybackState::loading) {
     progress_->set_position(0.0);
   }
   sync_repaint_ticker();

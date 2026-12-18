@@ -21,18 +21,6 @@ public:
   /** 恢复上次播放的歌曲，等待用户主动播放。 */
   Bass24Player();
 
-  /**
-   * 打开音源并替换当前歌曲。
-   * @param song_info 歌曲信息
-   * @param source 已解析的本地路径或网络音频 URL
-   * @param source_quality 音源解析结果，仅在播放流缺少码率时使用
-   */
-  void play_song(
-    const SongInfo &song_info,
-    AudioSource source,
-    AudioQuality source_quality = AudioQuality::unknown
-  ) override;
-
   /** 启动或恢复当前歌曲。 */
   void play() override;
 
@@ -76,12 +64,22 @@ public:
   [[nodiscard]] double duration() const override;
 
 private:
+  /** 释放上一次选曲的音频流和音源。 */
+  void reset_source() override;
+
+  /**
+   * 在工作线程打开独立的 BASS 流，回到 UI 线程后开始播放。
+   * @param source 本地文件路径或网络地址
+   * @param quality 音源档位
+   */
+  ui::runtime::DetachedTask open_source(AudioSource source, AudioQuality quality) override;
+
   /** 恢复上次播放的歌曲。
    * @param mid 上次播放的歌曲标识
    */
   ui::runtime::DetachedTask restore_song(std::string mid);
 
-  bass24::Bass24 bass_;                                 // BASS 音频流
+  bass24::Bass24 bass_;                                 // 当前音频流
   std::optional<AudioSource> source_;                   // 停止后可以重新打开的音源
   AudioQuality source_quality_ = AudioQuality::unknown; // 已解析音源的档位
   float volume_ = 1.0f;                                 // 已应用到播放器的音量
@@ -101,25 +99,32 @@ ui::runtime::DetachedTask Bass24Player::restore_song(const std::string mid) {
   const auto song = std::make_shared<const SongInfo>(SongInfo::from_api(*track));
   co_await ui::runtime::ui_thread();
   // 用户已选歌时，迟到的恢复请求不能覆盖当前歌曲。
-  if (!current_song()) {
+  if (!current_song() && play_request_ == 0) {
     set_current_song(song);
   }
 }
 
-void Bass24Player::play_song(
-  const SongInfo &song_info,
-  AudioSource source,
-  const AudioQuality source_quality
-) {
+void Bass24Player::reset_source() {
   bass_.close();
-  set_state(PlaybackState::loading);
-  set_current_song(std::make_shared<const SongInfo>(song_info));
+  source_.reset();
+  source_quality_ = AudioQuality::unknown;
+}
 
-  source_ = std::move(source);
-  source_quality_ = source_quality;
-  const auto *const path = std::get_if<std::filesystem::path>(&*source_);
+ui::runtime::DetachedTask
+Bass24Player::open_source(AudioSource source, const AudioQuality quality) {
+  const auto request = play_request_;
+  co_await ui::runtime::background();
+  // 网络流打开时可能等待连接和缓冲，不能阻塞界面或复用正在播放的流。
+  bass24::Bass24 stream;
+  const auto *const path = std::get_if<std::filesystem::path>(&source);
   const bool opened =
-    path ? bass_.open_file(*path) : bass_.open_url(std::get<std::string>(*source_));
+    path ? stream.open_file(*path) : stream.open_url(std::get<std::string>(source));
+  co_await ui::runtime::ui_thread();
+  if (request != play_request_) co_return;
+
+  bass_.adopt_stream(stream);
+  source_ = std::move(source);
+  source_quality_ = quality;
   if (
     !opened || !bass_.set_volume(volume_) || !bass_.watch_end([this] {
       stop();
@@ -127,14 +132,13 @@ void Bass24Player::play_song(
     })
     || !bass_.play(false)
   ) {
-    bass_.close();
-    source_.reset();
+    reset_source();
     set_state(PlaybackState::error);
-    return;
+    co_return;
   }
 
   // 音源真正开始播放后才替换记录，打开失败时保留上一首。
-  store::setting_store->last_song_mid.set(song_info.mid);
+  store::setting_store->last_song_mid.set(current_song()->mid);
   set_state(PlaybackState::playing);
 }
 
@@ -159,6 +163,7 @@ void Bass24Player::pause() {
 }
 
 void Bass24Player::stop() {
+  ++play_request_;
   bass_.close();
   set_state(PlaybackState::stopped);
 }

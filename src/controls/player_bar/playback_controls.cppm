@@ -223,7 +223,8 @@ PlaybackControls::PlaybackControls(Widget *parent) : Widget(parent) {
 void PlaybackControls::set_state(const player::PlaybackState state) const {
   using player::PlaybackState;
   const auto icon = state == PlaybackState::playing ? TransportIcon::Pause : TransportIcon::Play;
-  play_->set_icon(state == PlaybackState::loading ? TransportIcon::Loading : icon);
+  const bool loading = state == PlaybackState::fetching || state == PlaybackState::loading;
+  play_->set_icon(loading ? TransportIcon::Loading : icon);
 }
 
 void PlaybackControls::set_volume(const float volume) {

@@ -62,6 +62,12 @@ public:
    */
   [[nodiscard]] bool open_url(const std::string &url);
 
+  /**
+   * 接管后台打开的流，保持当前播放器实例和进度查询入口不变。
+   * @param opened 尚未注册播放结束回调的新流
+   */
+  void adopt_stream(Bass24 &opened);
+
   /** 释放当前音频流。 */
   void close();
 
@@ -235,6 +241,12 @@ bool bass24::Bass24::open_url(const std::string &url) {
   }
   stream_ = BASS_StreamCreateURL(url.c_str(), 0, 0, nullptr, nullptr);
   return is_open();
+}
+
+void bass24::Bass24::adopt_stream(Bass24 &opened) {
+  close();
+  device_ = std::move(opened.device_);
+  stream_ = opened.stream_.exchange(0);
 }
 
 void bass24::Bass24::close() {
