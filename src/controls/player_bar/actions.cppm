@@ -1,5 +1,7 @@
 export module components:player_bar_actions;
 
+import std;
+import player;
 import yuri.graphics;
 import yuri.ui;
 import yuri.core;
@@ -11,8 +13,37 @@ using namespace graphics;
 using namespace ui::layout;
 using ui::Widget;
 using namespace ui::components;
+namespace dsl = ui::dsl;
 
 namespace controls::player_bar {
+
+/** 按实际音质显示不同颜色的标签。 */
+class QualityBadge : public Border {
+public:
+  /**
+   * 创建音质标签。
+   * @param parent 父控件
+   */
+  explicit QualityBadge(Widget *parent);
+
+  static constexpr float kWidth = 46.f; // 音质标签宽度
+
+  /**
+   * 同步标签文字、配色和视觉基线。
+   * @param quality 当前播放流音质
+   */
+  void set_quality(player::AudioQuality quality);
+
+private:
+  /**
+   * 同步主题下的文字、底色和描边。
+   * @param theme 当前主题
+   */
+  void update_style(const ui::theme::Theme &theme);
+
+  Label *label_;                                                 // 音质文字
+  player::AudioQuality quality_ = player::AudioQuality::unknown; // 音质档位
+};
 
 /** 可在播放器栏切换选中状态的歌词按钮。 */
 class LyricsButton : public Button {
@@ -23,7 +54,10 @@ public:
    */
   explicit LyricsButton(Widget *parent);
 
-  static constexpr float kSize = 32.0f; // 歌词按钮边长
+  static constexpr float kSize = 40.f; // 歌词按钮边长
+
+  /** 缩小悬停底色，保留整个按钮的点击区域。 */
+  void layout_children() override;
 
   /**
    * 更新选中状态和按钮样式。
@@ -59,22 +93,76 @@ public:
    */
   void set_lyrics_active(bool active) const;
 
-  /** 根据可用空间显示歌词按钮。 */
+  /**
+   * 显示当前播放流的音质。
+   * @param quality 音质档位
+   */
+  void set_quality(player::AudioQuality quality);
+
+  /** 窄窗下将音质标签移到歌词按钮下方。 */
   void layout_children() override;
 
 private:
-  LyricsButton *lyrics_; // 歌词按钮
+  static constexpr float kSpacing = 10.f;      // 标签与歌词的间距
+  LyricsButton *lyrics_;                       // 歌词按钮
+  ui::Property<bool> narrow_;                  // 操作区宽度不足时换行
+  ui::Property<player::AudioQuality> quality_; // 当前播放流音质
 };
 
 } // namespace controls::player_bar
 
 using namespace controls::player_bar;
 
+QualityBadge::QualityBadge(Widget *parent) : Border(parent) {
+  dsl::Label("").size(12.f).content_align(Alignment::Center).ref(label_).take()(*this);
+  connect<&QualityBadge::update_style>(ui::theme::theme_changed());
+}
+
+void QualityBadge::set_quality(const player::AudioQuality quality) {
+  using player::AudioQuality;
+  quality_ = quality;
+  switch (quality) {
+    case AudioQuality::lossless: label_->set_text("SQ"); break;
+    case AudioQuality::high: label_->set_text("HQ"); break;
+    default:
+    case AudioQuality::standard: label_->set_text("标准"); break;
+  }
+
+  update_style(ui::theme::theme());
+}
+
+void QualityBadge::update_style(const ui::theme::Theme &theme) {
+  using player::AudioQuality;
+  const auto &palette = theme.colors;
+  const bool lossless = quality_ == AudioQuality::lossless;
+  const bool latin = lossless || quality_ == AudioQuality::high;
+  const auto tint = latin ? (lossless ? palette.warning : palette.chart_line) : palette.text_body;
+  label_->set_color(lerp_premul(tint, palette.text_title, .46f));
+  set_border(with_alpha(tint, latin ? 160 : 100), 1.f);
+  // 按大写字母主体居中，向下补偿 2px，给 Q 的尾部保留余量。
+  set_style(
+    {
+      .background = with_alpha(tint, latin ? 32 : 18),
+      .radius = 6.f,
+      .padding = Insets::from_top(latin ? 4.f : 0.f),
+    }
+  );
+}
+
 LyricsButton::LyricsButton(Widget *parent) : Button("词", parent) {
-  set_fixed_size(kSize, kSize);
+  set_cursor(ui::CursorShape::Hand);
+  set_min_width(0.f);
+  set_min_height(0.f);
+  set_preferred_width(kSize);
+  set_fixed_height(kSize);
   set_vertical_alignment(VerticalAlignment::Center);
   render_text_.set_font(font::bold_font());
   update_style();
+}
+
+void LyricsButton::layout_children() {
+  Button::layout_children();
+  render_bg_.update(action_background(local_bounds()));
 }
 
 void LyricsButton::set_active(const bool active) {
@@ -84,32 +172,45 @@ void LyricsButton::set_active(const bool active) {
 }
 
 void LyricsButton::update_style() {
-  const ButtonStyle normal {
-    .background = selected_ ? kAccent : colors::transparent,
-    .border = selected_ ? kAccent : kTextMuted,
-    .foreground = selected_ ? colors::white : kTextPrimary,
-    .padding = Insets(0.0f),
-    .border_width = 1.0f,
-    .radius = 7.0f,
-    .font_size = 19.0f,
-  };
-  auto hover = normal;
-  hover.background = selected_ ? kAccentHot : from_argb(18, 54, 65, 82);
-  hover.border = selected_ ? kAccentHot : kTextSecondary;
-  set_style({ .normal = normal, .hovered = hover, .pressed = hover, .disabled = normal });
+  set_style_override([selected = selected_](ButtonStyles &styles, const ui::theme::Theme &theme) {
+    const auto &palette = theme.colors;
+    styles =
+      player_button_styles(palette, false, selected ? palette.accent : palette.text_body, 20.f);
+  });
 }
 
-PlayerActions::PlayerActions(Widget *parent) : Widget(parent), lyrics_(new LyricsButton(this)) {
-  set_layout(new HBoxLayout(HorizontalAlignment::Right));
-  // 选中状态由桌面歌词窗口的显示状态决定，这里只转发点击
-  forwarded_signal(lyrics_->clicked, lyrics_clicked);
+PlayerActions::PlayerActions(Widget *parent) : Widget(parent) {
+  const auto badge = [this]() -> dsl::ComponentNode<QualityBadge> {
+    return dsl::Component<QualityBadge>()
+      .fixed_size(QualityBadge::kWidth, 23.f)
+      .property<&QualityBadge::set_quality>(quality_);
+  };
+  dsl::VBox(Alignment::Center)(
+    dsl::HBox(Alignment::Center)
+      .halignment(HorizontalAlignment::Right)
+      .min_width(QualityBadge::kWidth)
+      .height(LyricsButton::kSize)
+      .spacing(kSpacing)(
+        badge().vcenter().visible(!narrow_),
+        dsl::Component<LyricsButton>().ref(lyrics_).on<&LyricsButton::clicked>([this] {
+          lyrics_clicked.emit();
+        })
+      ),
+    badge().halignment(HorizontalAlignment::Right).visible(narrow_)
+  )
+    .mount(this);
 }
 
 void PlayerActions::set_lyrics_active(const bool active) const {
   lyrics_->set_active(active);
 }
 
+void PlayerActions::set_quality(const player::AudioQuality quality) {
+  quality_ = quality;
+}
+
 void PlayerActions::layout_children() {
+  narrow_ = width() < QualityBadge::kWidth + kSpacing + LyricsButton::kSize;
   lyrics_->set_visible(ui::supports_multiple_windows() && width() >= LyricsButton::kSize);
   Widget::layout_children();
 }

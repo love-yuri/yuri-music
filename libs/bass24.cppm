@@ -7,6 +7,7 @@ module;
 #define NOMINMAX
 #endif
 #include "bass.h"
+#include "bassflac.h"
 
 export module player:bass24;
 
@@ -121,6 +122,15 @@ public:
    * @return 总时长，单位为秒，查询失败时为 0
    */
   [[nodiscard]] double duration_sec() const;
+
+  /** 已打开音频流的编码信息。 */
+  struct StreamInfo {
+    bool lossless = false; // 已识别的无损格式
+    float bitrate = 0.f;   // 平均码率，单位为 kbps，未知时为零
+  };
+
+  /** 查询实际播放流的编码和码率。 */
+  [[nodiscard]] StreamInfo stream_info() const;
 
   /**
    * 查询当前播放进度。
@@ -239,7 +249,8 @@ bool bass24::Bass24::watch_end(std::function<void()> callback) {
   return BASS_ChannelSetSync(stream_, BASS_SYNC_END | BASS_SYNC_ONETIME, 0, on_end, this) != 0;
 }
 
-void CALLBACK bass24::Bass24::on_end(HSYNC /*unused*/, const DWORD channel, DWORD /*unused*/, void *const user) {
+void CALLBACK
+bass24::Bass24::on_end(HSYNC /*unused*/, const DWORD channel, DWORD /*unused*/, void *const user) {
   const auto &bass = *static_cast<const Bass24 *>(user);
   const std::weak_ptr callback = bass.on_end_.load();
   if (bass.stream_.load() == channel) {
@@ -295,6 +306,19 @@ double bass24::Bass24::position_sec() const {
   const auto bytes = BASS_ChannelGetPosition(stream, BASS_POS_BYTE);
   return bytes == kInvalidBytePosition ? 0 :
                                          std::max(0.0, BASS_ChannelBytes2Seconds(stream, bytes));
+}
+
+bass24::Bass24::StreamInfo bass24::Bass24::stream_info() const {
+  const auto stream = stream_.load();
+  BASS_CHANNELINFO info {};
+  if (!stream || !BASS_ChannelGetInfo(stream, &info)) return {};
+
+  StreamInfo result;
+  result.lossless =
+    info.ctype == BASS_CTYPE_STREAM_FLAC || info.ctype == BASS_CTYPE_STREAM_FLAC_OGG
+    || info.ctype == BASS_CTYPE_STREAM_WAV_PCM || info.ctype == BASS_CTYPE_STREAM_WAV_FLOAT;
+  BASS_ChannelGetAttribute(stream, BASS_ATTRIB_BITRATE, &result.bitrate);
+  return result;
 }
 
 double bass24::Bass24::duration_sec() const {

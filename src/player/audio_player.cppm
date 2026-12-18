@@ -20,6 +20,14 @@ using namespace qqmusic_api::song;
 
 export using AudioSource = std::variant<std::filesystem::path, std::string>; // 本地路径或网络 URL
 
+/** 当前播放流的音质档位。 */
+export enum class AudioQuality {
+  unknown,  // 尚未打开或无法判定
+  standard, // 标准音质
+  high,     // 高码率有损音质
+  lossless, // 无损音质
+};
+
 /**
  * 播放状态
  */
@@ -53,8 +61,13 @@ public:
    * 播放并替换当前歌曲。
    * @param song_info 歌曲信息
    * @param source 已解析的本地路径或网络音频 URL
+   * @param source_quality 音源解析结果，仅在播放流缺少码率时使用
    */
-  virtual void play_song(const SongInfo &song_info, AudioSource source) = 0;
+  virtual void play_song(
+    const SongInfo &song_info,
+    AudioSource source,
+    AudioQuality source_quality = AudioQuality::unknown
+  ) = 0;
 
   /** 开始播放，或从暂停位置继续播放。 */
   virtual void play() = 0;
@@ -148,6 +161,18 @@ std::vector<SongFileFormat> preferred_formats(const SongInfo &info) {
   return formats;
 }
 
+/**
+ * 获取实际解析成功的网络音源档位。
+ * @param format 下载地址对应的文件格式
+ * @return 音源档位
+ */
+AudioQuality format_quality(const SongFileFormat &format) {
+  if (format.s == flac_format.s || format.s == ape_format.s) return AudioQuality::lossless;
+  if (format.s == mp3_320_format.s) return AudioQuality::high;
+  if (format.s == mp3_128_format.s || format.s == m4a_format.s) return AudioQuality::standard;
+  return AudioQuality::unknown;
+}
+
 ui::runtime::DetachedTask AudioPlayer::play_song_auto(SongInfo song_info) {
   const auto request = ++play_request_;
   // 本地文件和 SQLite 查询在工作线程执行。
@@ -166,7 +191,7 @@ ui::runtime::DetachedTask AudioPlayer::play_song_auto(SongInfo song_info) {
     if (url.empty()) continue;
     co_await ui::runtime::ui_thread();
     if (request != play_request_) co_return;
-    play_song(song_info, url);
+    play_song(song_info, url, format_quality(format));
     song_cache->store(song_info.mid, format, std::move(url));
     co_return;
   }

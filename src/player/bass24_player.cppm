@@ -25,8 +25,13 @@ public:
    * 打开音源并替换当前歌曲。
    * @param song_info 歌曲信息
    * @param source 已解析的本地路径或网络音频 URL
+   * @param source_quality 音源解析结果，仅在播放流缺少码率时使用
    */
-  void play_song(const SongInfo &song_info, AudioSource source) override;
+  void play_song(
+    const SongInfo &song_info,
+    AudioSource source,
+    AudioQuality source_quality = AudioQuality::unknown
+  ) override;
 
   /** 启动或恢复当前歌曲。 */
   void play() override;
@@ -49,6 +54,9 @@ public:
    * @param volume 目标音量
    */
   void set_volume(float volume) override;
+
+  /** 按实际打开的音频流判断音质，避免把歌曲可选的最高音质当成当前音质。 */
+  [[nodiscard]] AudioQuality quality() const;
 
   /** 返回当前播放音量。 */
   [[nodiscard]] float volume() const noexcept {
@@ -73,9 +81,10 @@ private:
    */
   ui::runtime::DetachedTask restore_song(std::string mid);
 
-  bass24::Bass24 bass_;                                       // BASS 音频流
-  std::optional<AudioSource> source_;                         // 停止后可以重新打开的音源
-  float volume_ = 1.0f;                                       // 已应用到播放器的音量
+  bass24::Bass24 bass_;                                 // BASS 音频流
+  std::optional<AudioSource> source_;                   // 停止后可以重新打开的音源
+  AudioQuality source_quality_ = AudioQuality::unknown; // 已解析音源的档位
+  float volume_ = 1.0f;                                 // 已应用到播放器的音量
 };
 
 Bass24Player::Bass24Player() {
@@ -97,12 +106,17 @@ ui::runtime::DetachedTask Bass24Player::restore_song(const std::string mid) {
   }
 }
 
-void Bass24Player::play_song(const SongInfo &song_info, AudioSource source) {
+void Bass24Player::play_song(
+  const SongInfo &song_info,
+  AudioSource source,
+  const AudioQuality source_quality
+) {
   bass_.close();
   set_state(PlaybackState::loading);
   set_current_song(std::make_shared<const SongInfo>(song_info));
 
   source_ = std::move(source);
+  source_quality_ = source_quality;
   const auto *const path = std::get_if<std::filesystem::path>(&*source_);
   const bool opened =
     path ? bass_.open_file(*path) : bass_.open_url(std::get<std::string>(*source_));
@@ -130,7 +144,7 @@ void Bass24Player::play() {
   } else if (state() == PlaybackState::stopped || state() == PlaybackState::error) {
     if (const auto song = current_song()) {
       if (source_) {
-        play_song(*song, *source_);
+        play_song(*song, *source_, source_quality_);
       } else {
         play_song_auto(*song);
       }
@@ -160,6 +174,15 @@ void Bass24Player::set_volume(const float volume) {
     volume_changed.emit(volume_);
     store::setting_store->volume.set(volume);
   }
+}
+
+AudioQuality Bass24Player::quality() const {
+  constexpr float kHighBitrate = 256.f; // 高品质有损音源的最低平均码率（kbps）
+  if (!bass_.is_open()) return AudioQuality::unknown;
+  const auto info = bass_.stream_info();
+  if (info.lossless) return AudioQuality::lossless;
+  if (info.bitrate >= kHighBitrate) return AudioQuality::high;
+  return info.bitrate > 0.f ? AudioQuality::standard : source_quality_;
 }
 
 double Bass24Player::position() const {

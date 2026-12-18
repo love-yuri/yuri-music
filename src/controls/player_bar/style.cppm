@@ -1,86 +1,64 @@
 export module components:player_bar_style;
 
+import std;
 import yuri.graphics;
 import yuri.ui;
 
 using namespace yuri;
-
 using namespace graphics;
-using ui::render::PaintDesc;
+using namespace ui::components;
+using ui::layout::Insets;
 
 export namespace controls::player_bar {
 
-inline constexpr Color kAccent = from_argb(255, 218, 52, 92);       // 播放强调色
-inline constexpr Color kAccentHot = from_argb(255, 255, 76, 119);   // 悬停强调色
-inline constexpr Color kTextPrimary = from_argb(255, 20, 26, 36);   // 标题与歌词颜色
-inline constexpr Color kTextSecondary = from_argb(176, 56, 68, 86); // 歌手与按钮颜色
-inline constexpr Color kTextMuted = from_argb(122, 54, 65, 82);     // 时长与次要边框颜色
+/**
+ * 统一时间和音量标签的字号与主题色。
+ * @param label 播放栏辅助文字
+ */
+void style_caption(Label &label) {
+  label.set_style_override([](LabelStyle &style, const ui::theme::Theme &theme) {
+    style = { 12.f, theme.colors.text_body };
+  });
+}
 
 /**
- * 绘制播放器面板、按钮底座和封面共用的圆角阴影。
- * @param canvas 目标画布
- * @param rect 阴影形状的边界
- * @param radius 圆角半径
- * @param sigma 模糊半径
- * @param color 阴影颜色
+ * 次要按钮的悬停底色居中，窄窗下不超出点击区域。
+ * @param bounds 按钮本地边界
+ * @return 底色区域
  */
-void draw_shadow(Canvas *canvas, const Rect &rect, float radius, float sigma, Color color);
+Rect action_background(const Rect bounds) {
+  constexpr float kSize = 28.f; // 悬停底色边长
+  return bounds.make_inset(
+    std::max(0.f, (bounds.width() - kSize) * .5f), std::max(0.f, (bounds.height() - kSize) * .5f)
+  );
+}
 
 /**
- * 绘制扬声器图标。
- * @param canvas 目标画布
- * @param center 图标中心
- * @param muted 是否静音
- * @param color 图标颜色
+ * 播放栏按钮共享的四态样式。
+ * @param palette 当前主题配色
+ * @param primary 是否为圆形播放主按钮
+ * @param foreground 透明底时的前景色
+ * @param font_size 文字按钮字号
  */
-void draw_speaker(Canvas *canvas, Point center, bool muted, Color color);
+ButtonStyles player_button_styles(
+  const ui::theme::ColorTokens &palette,
+  const bool primary,
+  const Color foreground,
+  const float font_size = 16.f
+) {
+  const ButtonStyle normal {
+    .background = primary ? palette.accent : colors::transparent,
+    .border = colors::transparent,
+    .foreground = primary ? palette.accent_fg : foreground,
+    .padding = Insets(0.f),
+    .border_width = 0.f,
+    .radius = primary ? 21.f : 6.f,
+    .font_size = font_size,
+  };
+  ButtonStyles styles { normal, normal, normal, normal };
+  styles.hovered.background = primary ? palette.accent_hover : palette.avatar_surface;
+  styles.pressed.background = primary ? palette.accent_pressed : palette.surface_pressed;
+  return styles;
+}
 
 } // namespace controls::player_bar
-
-void controls::player_bar::draw_shadow(
-  Canvas *canvas,
-  const Rect &rect,
-  const float radius,
-  const float sigma,
-  const Color color
-) {
-  Paint blur;
-  blur.set_blur_sigma(sigma);
-  const auto bounds = rect.make_outset(3.0f * sigma, 3.0f * sigma);
-  canvas->save_layer(&bounds, &blur);
-  canvas->draw_round_rect(rect, radius, radius, PaintDesc { .color = color });
-  canvas->restore();
-}
-
-void controls::player_bar::draw_speaker(
-  Canvas *canvas,
-  const Point center,
-  const bool muted,
-  const Color color
-) {
-  canvas->save();
-  canvas->translate(center.x, center.y);
-
-  PathBuilder body;
-  body.move_to(-7.0f, -4.0f);
-  body.line_to(-4.0f, -4.0f);
-  body.line_to(0.0f, -7.5f);
-  body.line_to(0.0f, 7.5f);
-  body.line_to(-4.0f, 4.0f);
-  body.line_to(-7.0f, 4.0f);
-  body.close();
-  canvas->draw_path(body.detach(), PaintDesc { .color = color });
-
-  Paint line = PaintDesc { .color = color, .stroke_width = 1.4f, .style = PaintStyle::Stroke };
-  line.set_stroke_cap(StrokeCap::Round);
-  if (muted) {
-    canvas->draw_line(2.0f, -3.5f, 7.0f, 3.5f, line);
-    canvas->draw_line(7.0f, -3.5f, 2.0f, 3.5f, line);
-  } else {
-    PathBuilder wave;
-    wave.move_to(2.0f, -3.5f);
-    wave.quad_to(5.0f, 0.0f, 2.0f, 3.5f);
-    canvas->draw_path(wave.detach(), line);
-  }
-  canvas->restore();
-}

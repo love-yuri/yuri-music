@@ -15,7 +15,7 @@ using namespace ui::components;
 
 using ui::Widget;
 using ui::MouseWidget;
-using ui::render::PaintDesc;
+namespace dsl = ui::dsl;
 using controls::player_bar::PlayerSlider;
 
 export namespace components {
@@ -23,19 +23,11 @@ export namespace components {
 /** 挂在窗口上的竖向音量浮层，盖在整棵控件树之上。 */
 class VolumeSliderPopup : public MouseWidget {
 public:
-  static constexpr float kPreferredWidth = 52.0f;   // 浮层宽度
-  static constexpr float kPreferredHeight = 142.0f; // 浮层高度
-
   /**
-   * 创建音量浮层及滑条。浮层由窗口持有，用 WindowBase::add_overlay 挂到窗口上。
+   * 创建音量滑条和实时百分比。
+   * @param parent DSL 音量浮层的根控件
    */
-  VolumeSliderPopup();
-
-  /**
-   * 绘制浮层面板和扬声器状态。
-   * @param canvas 目标画布
-   */
-  void paint(Canvas *canvas) override;
+  explicit VolumeSliderPopup(Widget *parent);
 
 protected:
   /**
@@ -47,53 +39,44 @@ protected:
   bool on_mouse_wheel(float delta_x, float delta_y) override;
 
 private:
+  /**
+   * 同步音量和百分比。
+   * @param value 归一化音量
+   */
+  void set_volume(float value) const;
+
+  Label *percent_;       // 音量百分比
   PlayerSlider *slider_; // 竖向音量滑条
 };
 
-VolumeSliderPopup::VolumeSliderPopup() :
-  MouseWidget(nullptr), slider_(new PlayerSlider(PlayerSlider::Mode::Volume, this)) {
-  set_fixed_size(kPreferredWidth, kPreferredHeight);
-  set_visible(false);
-  set_layout(new VBoxLayout);
-  slider_->set_fixed_size(30.0f, 100.0f);
-  slider_->set_horizontal_alignment(HorizontalAlignment::Center);
-  slider_->set_margin(Insets::from_top(12.0f));
+VolumeSliderPopup::VolumeSliderPopup(Widget *parent) : MouseWidget(parent) {
   auto &audio = player::bass24_player();
-  slider_->set_value(audio.volume());
-  connect<&player::AudioPlayer::set_volume>(slider_->value_changed, &audio);
-  connect<&PlayerSlider::set_value>(audio.volume_changed, slider_);
+  Border *panel = nullptr;
+  dsl::VBox()
+    .fixed_size(48.f, 142.f)(dsl::Border().ref(panel)(
+      dsl::VBox(Alignment::Center)
+        .spacing(4.f)(
+          dsl::Component<PlayerSlider>(PlayerSlider::Mode::Volume)
+            .fixed_size(34.f, 100.f)
+            .hcenter()
+            .ref(slider_)
+            .on<&PlayerSlider::value_changed, &player::AudioPlayer::set_volume>(&audio),
+          dsl::Label("").height(18.f).content_align(Alignment::Center).ref(percent_)
+        )
+    ))
+    .mount(this);
+  panel->set_border(0x508097b2, 1.f);
+  panel->set_style_override([](CardStyle &style, const ui::theme::Theme &theme) {
+    style = { .background = theme.colors.surface_solid, .radius = 16.f };
+  });
+  controls::player_bar::style_caption(*percent_);
+  connect<&VolumeSliderPopup::set_volume>(audio.volume_changed);
+  set_volume(audio.volume());
 }
 
-void VolumeSliderPopup::paint(Canvas *canvas) {
-  constexpr float kRadius = 18.0f;
-  const auto panel = local_bounds().make_inset(4.0f, 4.0f);
-  using namespace controls::player_bar;
-  draw_shadow(
-    canvas,
-    panel.make_offset(0.0f, 5.0f).make_inset(3.0f, 3.0f),
-    kRadius,
-    10.0f,
-    from_argb(34, 24, 31, 42)
-  );
-  canvas->draw_round_rect(
-    panel, kRadius, kRadius, PaintDesc { .color = from_argb(242, 255, 255, 255) }
-  );
-  canvas->draw_round_rect(
-    panel.make_inset(0.5f, 0.5f),
-    kRadius - 0.5f,
-    kRadius - 0.5f,
-    PaintDesc {
-      .color = from_argb(136, 255, 255, 255),
-      .stroke_width = 1.0f,
-      .style = PaintStyle::Stroke,
-    }
-  );
-  draw_speaker(
-    canvas,
-    Point::make(width() * 0.5f, height() - 21.0f),
-    slider_->value() <= 0.001f,
-    kTextSecondary
-  );
+void VolumeSliderPopup::set_volume(const float value) const {
+  slider_->set_value(value);
+  percent_->set_text(std::format("{}%", std::lround(value * 100.f)));
 }
 
 bool VolumeSliderPopup::on_mouse_wheel(const float, const float delta_y) {
