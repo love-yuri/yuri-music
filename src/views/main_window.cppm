@@ -14,7 +14,7 @@ import yuri.ui;
 import player;
 import store;
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
 import linux_tray;
 #endif
 
@@ -71,13 +71,13 @@ public:
   void on_resize(std::uint32_t width, std::uint32_t height) override;
 
 protected:
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
   /** 托盘可用时隐藏主窗口，并取消原生关窗请求。 */
   bool on_closing() override;
 #endif
 
 private:
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
   /** 在主线程响应托盘双击，恢复隐藏的窗口或请求焦点。 */
   void activate_from_tray();
 #endif
@@ -119,7 +119,7 @@ private:
   components::PlayerBar *player_bar_ = nullptr;           // 底部播放栏
   std::unique_ptr<PerformanceWindow> performance_window_; // 渲染性能监测窗口
   std::unique_ptr<LyricsWindow> lyrics_window_;           // 桌面歌词窗口
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
   std::optional<LinuxTray> tray_; // 应用运行期间的系统托盘
   bool hidden_to_tray_ = false;   // 主窗口是否隐藏到托盘
 #endif
@@ -174,7 +174,7 @@ MainWindow::MainWindow() : Window(1024, 700) {
 
   // 主窗口是应用退出的依据，它关闭后辅助窗口不再保留
   connect<&MainWindow::close_auxiliary_windows>(closed);
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
   tray_.emplace(
     [this] {
       ui::dispatcher.post([this] {
@@ -191,7 +191,7 @@ MainWindow::MainWindow() : Window(1024, 700) {
 }
 
 MainWindow::~MainWindow() {
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
   tray_.reset();
 #endif
   player::bass24_player().stop();
@@ -208,6 +208,7 @@ void MainWindow::on_resize(const std::uint32_t width, const std::uint32_t height
 }
 
 void MainWindow::show_performance_window() {
+  if (!ui::supports_multiple_windows()) return;
   if (performance_window_) {
     performance_window_->focus();
     return;
@@ -219,6 +220,7 @@ void MainWindow::show_performance_window() {
 }
 
 void MainWindow::toggle_lyrics_window() {
+  if (!ui::supports_multiple_windows()) return;
   if (!lyrics_window_) {
     lyrics_window_ = std::make_unique<LyricsWindow>();
     // 订阅跟随歌词窗口释放，隐藏或关闭时同步取消播放栏的选中状态。
@@ -253,7 +255,7 @@ void MainWindow::close_auxiliary_windows() const {
   }
 }
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
 bool MainWindow::on_closing() {
   if (!tray_->registered()) {
     return true;

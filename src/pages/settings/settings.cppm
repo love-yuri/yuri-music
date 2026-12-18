@@ -255,7 +255,7 @@ dsl::BoxNode pages::SettingsPage::build() {
                 })
             )
           ))
-      )
+      ).visible(ui::supports_multiple_windows())
     );
 }
 

@@ -13,15 +13,16 @@
 - 歌曲播放控制
 - 桌面歌词：独立的透明置顶窗口，随播放显示当前这一行歌词
 - 通知：登录状态、音源加载等提示出现在当前活跃窗口的右上角，4 秒后自动消失
-- Windows 与 Linux Wayland 桌面支持
+- Windows、Linux Wayland 与 Android 14+ 平台支持
 - Linux 托盘：关闭主窗口后继续播放，托盘菜单仅提供「退出」
 - Waybar 歌词：在状态栏显示当前播放的 QQ 音乐歌词
+- Android 版单窗口运行，方向跟随系统（默认竖屏，可旋转横屏），支持触摸与鼠标输入（点击、滑块拖动、单指垂直滑动或双指滚动）
 
 ## 项目依赖
 
 | 项目 | 用途 |
 | --- | --- |
-| [Pixel Journey](https://github.com/love-yuri/pixel-journey) | 项目的 C++23 桌面 UI 框架，自研 2D 渲染器，渲染后端为 Direct3D 11（Windows 默认）或 Vulkan，平台层 Linux 走 Wayland、Windows 走 Win32 |
+| [Pixel Journey](https://github.com/love-yuri/pixel-journey) | 项目的 C++23 桌面 UI 框架，自研 2D 渲染器，渲染后端为 Direct3D 11（Windows 默认）或 Vulkan，平台层 Linux 走 Wayland、Windows 走 Win32、Android 走 NativeActivity |
 | [qq-music-api](https://github.com/love-yuri/qq-music-api) | QQ 音乐 API 的 C++23 封装，负责登录、用户资料、歌单和歌曲数据访问 |
 | [BASS](https://www.un4seen.com/bass.html) | 音频播放与 FLAC 支持 |
 
@@ -37,6 +38,10 @@
 - Linux 版需要原生 Wayland 会话。窗口后端的构建依赖见
   [Pixel Journey 构建文档](libs/pixel-journey/README.md#快速开始)。
 - Linux 托盘使用 GIO（`gio-2.0`，由 GLib 提供）。
+- Android 版需要 JDK 17+ 与 Android NDK r30+，最低支持 Android 14（API 34）。
+  首次构建会自动下载缺少的 Android SDK Platform 与 Build Tools，也可通过 `ANDROID_HOME`、
+  `ANDROID_JAR`、`BUILD_TOOLS` 指定。优先使用 `KOTLINC` 或 `PATH` 中的 Kotlin 编译器，
+  未安装时自动下载并校验 Kotlin 2.2.21，保存在 `build/` 下。
 
 ## 构建与运行
 
@@ -77,6 +82,22 @@ yuri-music.bat
 编译后进入 `output/`，Linux 运行 `./yuri-music`，Windows 运行 `yuri-music.exe`。
 Windows 脚本会自动加载 x64 MSVC 环境。
 Windows Release 程序启动时不显示控制台窗口，Debug 构建保留控制台输出。
+
+### Android
+
+```bash
+./android/build.sh
+```
+
+首次构建会自动运行 `android/build-deps.sh`，把 FreeType、libpng、libjpeg-turbo、expat、
+OpenSSL、libcurl、glaze、Vulkan Headers 与 BASS Android 库交叉编译到 `build/android-deps/`，
+随后构建 `libyuri_music.so` 并打包、对齐、使用调试证书签名 APK。
+
+- 默认只构建 `arm64-v8a`
+- 产物位于 `output/android/yuri-music.apk`
+- 默认显示系统状态栏。在应用入口使用 `Application::init({ .hide_status_bar = true })` 可隐藏状态栏，导航栏仍由系统管理。
+- 单窗口平台自动隐藏桌面歌词与性能监测窗口入口
+- 应用启动时会把 `resources/` 解包到应用私有目录，数据库与音频缓存也保存在该目录
 
 ### Waybar 托盘
 
@@ -127,6 +148,7 @@ src/          应用源码与 C++ 模块
 resources/    SVG 等运行时资源
 libs/         项目绑定与 Git 子模块
 cmake/        平台和依赖配置
+android/      Android 清单、资源、交叉编译依赖与 APK 打包脚本
 docs/         项目文档
 ```
 

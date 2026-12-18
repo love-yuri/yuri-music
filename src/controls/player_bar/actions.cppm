@@ -110,6 +110,6 @@ void PlayerActions::set_lyrics_active(const bool active) const {
 }
 
 void PlayerActions::layout_children() {
-  lyrics_->set_visible(width() >= LyricsButton::kSize);
+  lyrics_->set_visible(ui::supports_multiple_windows() && width() >= LyricsButton::kSize);
   Widget::layout_children();
 }

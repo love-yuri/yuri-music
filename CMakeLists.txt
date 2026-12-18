@@ -11,6 +11,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.4")
 endif()
 
 project(yuri-music LANGUAGES C CXX)
+include(cmake/android.cmake)
 
 # 收集模块文件
 file(GLOB_RECURSE CXX_MODULES CONFIGURE_DEPENDS
@@ -19,7 +20,16 @@ file(GLOB_RECURSE CXX_MODULES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/bass24.cppm
 )
 
-add_executable(${PROJECT_NAME} src/main.cpp libs/sqlite3/sqlite3.c)
+if(ANDROID)
+    set(native_glue "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")
+    add_library(${PROJECT_NAME} SHARED src/main.cpp libs/sqlite3/sqlite3.c
+        android/entry.cpp "${native_glue}/android_native_app_glue.c")
+    target_include_directories(${PROJECT_NAME} PRIVATE "${native_glue}")
+    set_source_files_properties(src/main.cpp PROPERTIES COMPILE_DEFINITIONS main=yuri_main)
+    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME yuri_music)
+else()
+    add_executable(${PROJECT_NAME} src/main.cpp libs/sqlite3/sqlite3.c)
+endif()
 
 # 配置模块支持
 target_sources(${PROJECT_NAME}

@@ -1,12 +1,12 @@
 module;
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
 #include <gio/gio.h>
 #include "waybar_lyrics_dbus.hpp"
 #endif
 
 export module linux_tray;
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
 import std;
 import models;
 import player;
