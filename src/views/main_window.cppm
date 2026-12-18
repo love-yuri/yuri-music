@@ -170,7 +170,7 @@ MainWindow::MainWindow() : Window(1024, 700) {
   on_resize(content_width(), content_height());
 
   // 注入组件
-  injector.add_singleton(player_bar_);
+  injector->add_singleton(player_bar_);
 
   // 主窗口是应用退出的依据，它关闭后辅助窗口不再保留
   connect<&MainWindow::close_auxiliary_windows>(closed);
