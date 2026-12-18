@@ -9,9 +9,10 @@ using namespace yuri;
 
 /** 启动音乐主窗口。 */
 int main() {
-  Application::create([](const Application & app) {
+  Application::create([](const Application &app) {
     MainWindow window;
     window.show();
     app.run();
   });
+  return 0;
 }
