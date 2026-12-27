@@ -18,6 +18,8 @@ namespace player {
 /** 使用 BASS 24 实现的基础音频播放器。 */
 export class Bass24Player final : public AudioPlayer {
 public:
+  Signal<> seeked; // 主动跳转成功，暂停时也要同步歌词和进度
+
   /** 恢复上次播放的歌曲，等待用户主动播放。 */
   Bass24Player();
 
@@ -63,6 +65,14 @@ public:
    */
   [[nodiscard]] double duration() const override;
 
+  /** 读取当前音频流的频谱，供播放界面绘制音柱。 */
+  [[nodiscard]] std::array<float, 1024> spectrum() const;
+
+  /** 当前流的采样率（Hz），用于把频谱下标换算成频率。 */
+  [[nodiscard]] unsigned sample_rate() const {
+    return sample_rate_;
+  }
+
 private:
   /** 释放上一次选曲的音频流和音源。 */
   void reset_source() override;
@@ -79,6 +89,7 @@ private:
    */
   ui::runtime::DetachedTask restore_song(std::string mid);
 
+  unsigned sample_rate_ = 0;                            // 当前流采样率
   bass24::Bass24 bass_;                                 // 当前音频流
   std::optional<AudioSource> source_;                   // 停止后可以重新打开的音源
   AudioQuality source_quality_ = AudioQuality::unknown; // 已解析音源的档位
@@ -106,6 +117,7 @@ ui::runtime::DetachedTask Bass24Player::restore_song(const std::string mid) {
 
 void Bass24Player::reset_source() {
   bass_.close();
+  sample_rate_ = 0;
   source_.reset();
   source_quality_ = AudioQuality::unknown;
 }
@@ -123,6 +135,7 @@ Bass24Player::open_source(AudioSource source, const AudioQuality quality) {
   if (request != play_request_) co_return;
 
   bass_.adopt_stream(stream);
+  sample_rate_ = bass_.stream_info().sample_rate;
   source_ = std::move(source);
   source_quality_ = quality;
   if (
@@ -165,11 +178,18 @@ void Bass24Player::pause() {
 void Bass24Player::stop() {
   ++play_request_;
   bass_.close();
+  sample_rate_ = 0;
   set_state(PlaybackState::stopped);
 }
 
 bool Bass24Player::seek(const double seconds) {
-  return bass_.set_position_sec(seconds);
+  if (!bass_.set_position_sec(seconds)) return false;
+  seeked.emit();
+  return true;
+}
+
+std::array<float, 1024> Bass24Player::spectrum() const {
+  return bass_.spectrum();
 }
 
 void Bass24Player::set_volume(const float volume) {

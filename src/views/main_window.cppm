@@ -9,6 +9,7 @@ import pages;
 import performance_window;
 import yuri.core;
 import yuri.graphics;
+import yuri.platform;
 import std;
 import yuri.ui;
 import player;
@@ -53,6 +54,22 @@ public:
   void paint(Canvas *canvas) override;
 };
 
+/** 详情页左上角的收起按钮，和账号资料共用标题栏左侧位置。 */
+class CollapseButton final : public Button {
+public:
+  /**
+   * 创建收起按钮。
+   * @param parent 标题栏插件或详情页
+   */
+  explicit CollapseButton(Widget *parent);
+
+  /**
+   * 绘制向下的箭头。
+   * @param canvas 目标画布
+   */
+  void paint(Canvas *canvas) override;
+};
+
 export class MainWindow final : public Window {
 public:
   /** 创建主窗口和页面结构。 */
@@ -66,6 +83,13 @@ public:
 
   /** 切换桌面歌词窗口的显示状态。 */
   void toggle_lyrics_window();
+
+  /**
+   * 在播放详情页处理返回和播放快捷键。
+   * @param key 松开的按键
+   * @param modifiers 修饰键
+   */
+  void on_key_release(platform::Key key, platform::Modifiers modifiers) override;
 
   /** 窗口尺寸变化后让背景和主区域铺满窗口。 */
   void on_resize(std::uint32_t width, std::uint32_t height) override;
@@ -113,8 +137,22 @@ private:
   /** 切换到设置页。 */
   void show_settings_page() const;
 
+  /** 切换播放详情和原来的浏览页面。 */
+  void toggle_song_detail();
+
+  /**
+   * 深色封面背景上使用浅色窗口图标，返回浏览页面时恢复原配色。
+   * @param active 是否显示播放详情
+   */
+  void set_detail_theme(bool active);
+
+  std::optional<ui::theme::Theme> browser_theme_;         // 进入详情前的界面主题
+  Widget *profile_ = nullptr;                             // 标题栏用户资料
+  CollapseButton *collapse_ = nullptr;                    // 返回浏览页面
   WindowBackdrop *backdrop_ = nullptr;                    // 窗口背景，铺满整个窗口
   Widget *main_area_ = nullptr;                           // 主内容与播放栏的布局容器
+  PageView *content_pages_ = nullptr;                     // 浏览界面与歌曲详情的切换容器
+  pages::SongDetailPage *song_detail_ = nullptr;          // 当前播放歌曲的详情页
   NavigationView *navigation_ = nullptr;                  // 侧栏和页面容器
   components::PlayerBar *player_bar_ = nullptr;           // 底部播放栏
   std::unique_ptr<PerformanceWindow> performance_window_; // 渲染性能监测窗口
@@ -138,6 +176,27 @@ private:
   static constexpr std::string_view kSettingsPage = "settings";        // 设置页标识
 };
 
+CollapseButton::CollapseButton(Widget *parent) : Button("", parent) {
+  set_fixed_size(34.f, 32.f);
+  set_cursor(ui::CursorShape::Hand);
+}
+
+void CollapseButton::paint(Canvas *canvas) {
+  if (is_hovered()) {
+    canvas->draw_circle(
+      17.f, 16.f, 15.f, ui::render::PaintDesc { .color = is_pressed() ? 0x42ffffffu : 0x20ffffffu }
+    );
+  }
+  Paint stroke = ui::render::PaintDesc {
+    .color = 0xe6ffffff, .stroke_width = 2.4f, .style = PaintStyle::Stroke
+  };
+  stroke.set_stroke_cap(StrokeCap::Round);
+  stroke.set_stroke_join(StrokeJoin::Round);
+  static const auto arrow =
+    PathBuilder().move_to(9.f, 13.f).line_to(17.f, 20.f).line_to(25.f, 13.f).detach();
+  canvas->draw_path(arrow, stroke);
+}
+
 MainWindow::MainWindow() : Window(1024, 700) {
   set_background(kWindowBg);
 
@@ -149,7 +208,8 @@ MainWindow::MainWindow() : Window(1024, 700) {
   backdrop_ = new WindowBackdrop(&content);
   main_area_ = new Widget(&content);
   main_area_->set_layout(new VBoxLayout());
-  navigation_ = new NavigationView(main_area_);
+  content_pages_ = new PageView(main_area_);
+  navigation_ = new NavigationView(content_pages_);
   navigation_->set_min_left_width(174.0f);
   navigation_->set_max_left_width(286.0f);
   navigation_->set_handle_visible(false);
@@ -164,6 +224,13 @@ MainWindow::MainWindow() : Window(1024, 700) {
   add_overlay(notifications, { .layer = ui::OverlayLayer::Notification });
 
   player_bar_ = new components::PlayerBar(main_area_);
+  song_detail_ =
+    new pages::SongDetailPage(content_pages_, title_height, player_bar_->cover_image());
+  content_pages_->add_page("navigation", *navigation_);
+  content_pages_->add_page("song_detail", *song_detail_);
+  content_pages_->show_page("navigation", false);
+  connect<&MainWindow::toggle_song_detail>(player_bar_->cover_clicked);
+  connect<&MainWindow::toggle_lyrics_window>(song_detail_->lyrics_clicked);
 
   setup_navigation(title_height);
   navigation_->pages().show_page("home");
@@ -191,6 +258,7 @@ MainWindow::MainWindow() : Window(1024, 700) {
 }
 
 MainWindow::~MainWindow() {
+  set_detail_theme(false);
 #if defined(__linux__) && !defined(__ANDROID__)
   tray_.reset();
 #endif
@@ -227,6 +295,9 @@ void MainWindow::toggle_lyrics_window() {
     lyrics_window_->connect<&components::PlayerBar::set_lyrics_active>(
       lyrics_window_->visibility_changed, player_bar_
     );
+    lyrics_window_->connect<&pages::SongDetailPage::set_lyrics_active>(
+      lyrics_window_->visibility_changed, song_detail_
+    );
     lyrics_window_->connect(lyrics_window_->closed, [this] {
       // 立即腾出窗口引用供下次开启，等原生窗口释放完毕再析构。
       ui::dispatcher.post([window = std::move(lyrics_window_)] {});
@@ -244,6 +315,50 @@ void MainWindow::on_performance_closed() {
 
 void MainWindow::show_settings_page() const {
   navigation_->pages().show_page(kSettingsPage);
+}
+
+void MainWindow::set_detail_theme(const bool active) {
+  // 框架自绘标题栏从当前主题读取图标颜色，系统标题栏无需适配。
+  if (!profile_ || active == browser_theme_.has_value()) return;
+  if (active) {
+    browser_theme_ = ui::theme::theme();
+    auto theme = *browser_theme_;
+    theme.colors.text_body = 0xd9ffffff;
+    theme.colors.text_title = colors::white;
+    ui::theme::set_theme(theme);
+  } else {
+    ui::theme::set_theme(*browser_theme_);
+    browser_theme_.reset();
+  }
+}
+
+void MainWindow::toggle_song_detail() {
+  const bool opening = !song_detail_->visible();
+  const auto &audio = player::bass24_player();
+  if (opening && (!audio.current_song() || audio.state() == player::PlaybackState::fetching))
+    return;
+
+  set_detail_theme(opening);
+  set_background(opening ? pages::SongDetailPage::kBackground : kWindowBg);
+  player_bar_->set_detail_active(opening);
+  backdrop_->set_visible(!opening);
+  if (profile_) profile_->set_visible(!opening);
+  collapse_->set_visible(opening);
+  content_pages_->show_page(opening ? "song_detail" : "navigation");
+  if (opening) song_detail_->open();
+}
+
+void MainWindow::on_key_release(const platform::Key key, const platform::Modifiers modifiers) {
+  if (song_detail_->visible()) {
+    switch (key) {
+      case platform::Key::Escape: return toggle_song_detail();
+      case platform::Key::Space: return player::bass24_player().toggle();
+      case platform::Key::Left: return player::playlist_player().previous();
+      case platform::Key::Right: return player::playlist_player().next();
+      default: break;
+    }
+  }
+  Window::on_key_release(key, modifiers);
 }
 
 void MainWindow::close_auxiliary_windows() const {
@@ -286,14 +401,20 @@ void MainWindow::setup_navigation(const float title_height) {
   navigation.set_layout(layout);
 
   // 标题栏左侧的插件位放用户资料；平台不支持自绘标题栏时退回侧栏顶部。
-  auto profile = std::make_unique<components::UserProfileCard>();
-  const bool profile_in_title = set_title_bar_left_widget(*this, profile.get());
+  auto title = std::make_unique<Widget>();
+  const bool profile_in_title = set_title_bar_left_widget(*this, title.get());
   if (profile_in_title) {
-    profile.release();
+    auto *const slot = title.release();
+    slot->set_layout(new HBoxLayout());
+    profile_ = new components::UserProfileCard(slot);
+    collapse_ = new CollapseButton(slot);
   } else {
-    profile.reset();
     new components::UserProfileCard(&navigation);
+    collapse_ = new CollapseButton(song_detail_);
+    collapse_->set_geometry(14.f, 4.f, 34.f, 32.f);
   }
+  collapse_->set_visible(false);
+  connect<&MainWindow::toggle_song_detail>(collapse_->clicked);
   sidebar.set_padding(Insets(22, title_height + (profile_in_title ? 10 : 22), 22, 18));
 
   auto *const pages = &navigation_->pages();

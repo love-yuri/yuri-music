@@ -88,6 +88,9 @@ public:
    */
   void set_state(player::PlaybackState state) const;
 
+  /** 从播放详情返回时同步顺序或随机播放图标。 */
+  void update_mode_button() const;
+
 private:
   /**
    * 同步音量按钮的静音状态。
@@ -97,9 +100,6 @@ private:
 
   /** 切换顺序和随机播放。 */
   void toggle_playback_mode() const;
-
-  /** 根据歌单播放器的当前模式更新按钮。 */
-  void update_mode_button() const;
 
   /** 更新音量按钮的图标与选中状态。 */
   void update_volume_button() const;

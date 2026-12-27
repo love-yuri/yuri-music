@@ -129,10 +129,14 @@ public:
    */
   [[nodiscard]] double duration_sec() const;
 
+  /** 读取当前播放缓冲区的 2048 点实数频谱，无可用数据时返回全零。 */
+  [[nodiscard]] std::array<float, 1024> spectrum() const;
+
   /** 已打开音频流的编码信息。 */
   struct StreamInfo {
-    bool lossless = false; // 已识别的无损格式
-    float bitrate = 0.f;   // 平均码率，单位为 kbps，未知时为零
+    unsigned sample_rate = 0; // 采样率（Hz）
+    bool lossless = false;    // 已识别的无损格式
+    float bitrate = 0.f;      // 平均码率，单位为 kbps，未知时为零
   };
 
   /** 查询实际播放流的编码和码率。 */
@@ -292,6 +296,17 @@ bass24::ChannelActivity bass24::Bass24::activity() const {
                      ChannelActivity::stopped;
 }
 
+std::array<float, 1024> bass24::Bass24::spectrum() const {
+  std::array<float, 1024> bins {};
+  if (
+    is_open()
+    && BASS_ChannelGetData(stream_, bins.data(), BASS_DATA_FFT2048) == static_cast<DWORD>(-1)
+  ) {
+    return {};
+  }
+  return bins;
+}
+
 bool bass24::Bass24::set_position_sec(const double seconds) const {
   if (!is_open()) {
     return false;
@@ -326,6 +341,7 @@ bass24::Bass24::StreamInfo bass24::Bass24::stream_info() const {
   if (!stream || !BASS_ChannelGetInfo(stream, &info)) return {};
 
   StreamInfo result;
+  result.sample_rate = info.freq;
   result.lossless =
     info.ctype == BASS_CTYPE_STREAM_FLAC || info.ctype == BASS_CTYPE_STREAM_FLAC_OGG
     || info.ctype == BASS_CTYPE_STREAM_WAV_PCM || info.ctype == BASS_CTYPE_STREAM_WAV_FLOAT;

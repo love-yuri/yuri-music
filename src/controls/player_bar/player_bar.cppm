@@ -4,6 +4,7 @@ import std;
 import models;
 import player;
 import yuri.core;
+import yuri.graphics;
 import yuri.ui;
 import :player_bar_actions;
 import :player_bar_playback_controls;
@@ -33,12 +34,24 @@ public:
   Signal<> previous_clicked; // 上一首
   Signal<> next_clicked;     // 下一首
   Signal<> lyrics_clicked;   // 桌面歌词开关点击
+  Signal<> cover_clicked;    // 专辑封面点击
+
+  /** 共享当前歌曲的封面，避免详情页重复请求和解码。 */
+  [[nodiscard]] Property<ImagePtr> &cover_image() const {
+    return track_->cover_image();
+  }
 
   /**
    * 同步桌面歌词开关的选中状态。
    * @param active 桌面歌词是否显示
    */
   void set_lyrics_active(bool active) const;
+
+  /**
+   * 进入详情页后退出布局并停用进度轮询，仍接收选曲和封面。
+   * @param active 是否处于详情页
+   */
+  void set_detail_active(bool active);
 
   /** 更新播放栏子控件的位置。 */
   void layout_children() override;
@@ -107,9 +120,11 @@ PlayerBar::PlayerBar(Widget *parent) : Widget(parent) {
   forwarded_signal(controls_->previous_clicked, previous_clicked);
   forwarded_signal(controls_->next_clicked, next_clicked);
   forwarded_signal(actions_->lyrics_clicked, lyrics_clicked);
+  forwarded_signal(track_->cover_clicked, cover_clicked);
   auto &audio = player::bass24_player();
   connect<&PlayerBar::on_song_changed>(audio.song_changed);
   connect<&PlayerBar::on_state_changed>(audio.state_changed);
+  connect<&PlayerBar::sync_playback_position>(audio.seeked);
   on_song_changed(audio.current_song());
   on_state_changed(audio.state());
 }
@@ -120,6 +135,15 @@ PlayerBar::~PlayerBar() {
 
 void PlayerBar::set_lyrics_active(const bool active) const {
   actions_->set_lyrics_active(active);
+}
+
+void PlayerBar::set_detail_active(const bool active) {
+  set_collapsed(active);
+  if (!active) {
+    controls_->update_mode_button();
+    sync_playback_position();
+  }
+  sync_repaint_ticker();
 }
 
 void PlayerBar::layout_children() {
@@ -170,13 +194,14 @@ void PlayerBar::on_state_changed(const player::PlaybackState state) {
 
 void PlayerBar::sync_playback_position() {
   const auto &audio = player::bass24_player();
-  if (audio.state() != player::PlaybackState::playing) return;
+  const auto state = audio.state();
+  if (state != player::PlaybackState::playing && state != player::PlaybackState::paused) return;
 
   progress_->set_position(audio.position());
 }
 
 void PlayerBar::sync_repaint_ticker() {
-  if (player::bass24_player().state() != player::PlaybackState::playing) {
+  if (!visible() || player::bass24_player().state() != player::PlaybackState::playing) {
     stop_repaint_ticker();
     return;
   }
