@@ -12,6 +12,7 @@ import yuri.ui;
 import :text;
 #ifdef _WIN32
 import win32;
+import :topmost;
 #endif
 
 using namespace yuri;
@@ -230,7 +231,7 @@ private:
   std::uint64_t request_id_ = 0;        // 歌词请求序号，用于丢弃切歌后迟到的结果
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的窗口存活标记
   std::vector<platform::InputRect> input_region_; // 上次交给原生窗口的输入区域，没有变化时不再设置
-  bool shown_ = false;                                        // 桌面歌词是否显示
+  bool shown_ = false;                            // 桌面歌词是否显示
 };
 
 /**
@@ -484,6 +485,9 @@ bool LyricsWindow::toggle() {
   } else {
     hide();
   }
+#ifdef _WIN32
+  watch_lyrics_z_order(static_cast<win32::HWND>(native_window().native_handle().window), shown_);
+#endif
   sync_position();
   sync_ticker();
   visibility_changed.emit(shown_);
