@@ -25,6 +25,7 @@
 | [Pixel Journey](https://github.com/love-yuri/pixel-journey) | 项目的 C++23 桌面 UI 框架，自研 2D 渲染器，渲染后端为 Direct3D 11（Windows 默认）或 Vulkan，平台层 Linux 走 Wayland、Windows 走 Win32、Android 走 NativeActivity |
 | [qq-music-api](https://github.com/love-yuri/qq-music-api) | QQ 音乐 API 的 C++23 封装，负责登录、用户资料、歌单和歌曲数据访问 |
 | [BASS](https://www.un4seen.com/bass.html) | 音频播放与 FLAC 支持 |
+| [apple-like-waves](https://github.com/kmgcc/apple-like-waves) | 音频频谱律动算法 |
 
 
 ## 环境要求
