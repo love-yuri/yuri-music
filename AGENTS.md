@@ -2,11 +2,11 @@
 
 ## Project Structure & Module Organization
 
-This repository builds the `yuri-music` C++23 desktop application. `src/main.cpp` is the
-entry point. C++ module units live under `src/`: `pages/` contains screen-level views,
-`components/` reusable UI widgets, `models/` application data, `views/` window composition,
-and `tools/` platform integrations. Each area has an aggregator module such as
-`pages/pages.cppm` or `components/components.cppm`. Shared bindings are in `libs/`, while
+This repository builds the `yuri-music` C++23 desktop application. YUC generates
+`generated/cppm/main.cpp` from `src/app.vue`. Under `src/`, Vue screens live in `pages/`,
+reusable components in `components/` and CSS in `assets/styles/`. C++ modules live in
+`stores/`, `models/`, `services/` and `utils/`. Native windows, widgets, detail rendering
+and platform integrations live in `native/`. Shared bindings are in `libs/`, while
 `libs/qq-music-api` is a Git submodule. SVG icons belong in `resources/svg/`; CMake copies
 the complete `resources/` tree beside the executable. Platform dependency setup belongs in
 `cmake/`.
@@ -32,8 +32,9 @@ Windows SDK). Use `cmake --build build --clean-first` after module dependency ch
 The framework's own tests are built and registered by the `libs/pixel-journey` subdirectory; run
 them with `ctest --test-dir build/libs/pixel-journey --output-on-failure` (`mouse_dispatch_test`
 needs no display, `graphics_test` needs a GPU). `vbox_stretch_yields_height` and
-`property_thread_hop` fail independently of this app. There are no app-level tests or a coverage
-threshold. At minimum, contributors
+`property_thread_hop` have failed independently of this app. The Windows offline suite uses
+`scripts/check.ps1` and replaces the generated entry with `tests/verify.cpp` when
+`YURI_MUSIC_VERIFY=ON`. At minimum, contributors
 must complete a clean build and manually exercise the affected page, playback control, or
 login flow. If tests are added through CTest, run them with
 `ctest --test-dir build --output-on-failure` and name test files after the feature under test.
