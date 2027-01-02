@@ -1,4 +1,4 @@
-export module lyrics_window:text;
+export module music.desktop:text;
 
 import std;
 import lyric_layout;

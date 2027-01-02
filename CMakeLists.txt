@@ -61,6 +61,7 @@ yuri_add_views(yuri-music
     src/app.vue
     src/components/layout/title_bar.vue
     src/pages/detail.vue
+    src/pages/desktop_lyrics.vue
   ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src"
   METADATA "${YURI_SOURCE_DIR}/metadata/yuri-ui.json"
 )
