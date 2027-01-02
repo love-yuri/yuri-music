@@ -1,14 +1,10 @@
 export module pages:song_detail;
 
 import std;
-import models;
 import player;
 import yuri.core;
 import yuri.graphics;
 import yuri.ui;
-import :song_lyrics;
-import :detail_controls;
-import :detail_style;
 import :album_palette;
 
 using namespace yuri;
@@ -20,62 +16,26 @@ using ui::render::PaintDesc;
 
 namespace pages {
 
-/** 详情页独立占用整个内容区，只与普通播放栏共享封面和播放器状态。 */
-export class SongDetailPage final : public Widget {
+/** 同一画布合成流动背景、封套和光轨。布局、文字、歌词和按键均由 detail.vue 管理。 */
+export class AlbumScene final : public Widget {
 public:
-  /**
-   * 创建当前播放页。
-   * @param parent 主窗口页面容器
-   * @param title_height 自绘标题栏占用的高度
-   * @param cover 播放栏已解码的专辑封面
-   */
-  SongDetailPage(Widget *parent, float title_height, Property<ImagePtr> &cover);
+  AlbumScene(Widget *parent, AlbumPalette &spectrum);
 
-  static constexpr Color kBackground = 0xff151625; // 沉浸页和入场动画的共同底色
-  Signal<> lyrics_clicked;                         // 切换桌面歌词
+  void activate(bool visible);
 
-  /** 每次打开时重新同步歌曲和播放进度。 */
-  void open();
+  void position(const Rect &sleeve, bool compact) {
+    sleeve_ = sleeve;
+    compact_ = compact;
+    request_repaint();
+  }
 
-  /**
-   * 同步桌面歌词窗口的显示状态。
-   * @param active 是否开启
-   */
-  void set_lyrics_active(bool active) const;
-
-  /** 宽窗口左右并排，窄窗口将封面移到歌词上方。 */
-  void layout_children() override;
-
-  /**
-   * 绘制流动色彩、封面和歌曲信息。
-   * @param canvas 目标画布
-   */
+  void set_cover(const ImagePtr &image);
   void paint(Canvas *canvas) override;
 
 private:
-  /**
-   * 页面可见时加载新歌，隐藏时不发起歌词请求。
-   * @param song 当前歌曲
-   */
-  void on_song_changed(const std::shared_ptr<const SongInfo> &song);
-
-  /**
-   * 从封面生成背景纹理和时间轴色标。
-   * @param image 播放栏封面
-   */
-  void set_cover(const ImagePtr &image);
-
-  /**
-   * 平移封面色场，切换专辑时交叉淡化背景。
-   * @param canvas 目标画布
-   */
   void draw_background(Canvas *canvas);
-
-  SongLyrics *lyrics_;           // 随时间滚动的歌词
-  DetailControls *controls_;     // 封面下方的播放控件
-  float title_height_;           // 窗口标题栏高度
-  render::RenderText title_;     // 歌名
-  render::RenderText artist_;    // 歌手和专辑
+  AlbumPalette &spectrum_; // 与频谱共享渲染帧的色标，不经由属性分发
+  bool active_ = false;
   ImagePtr cover_;               // 与播放栏共用的封面
   AlbumPalette palette_;         // 当前专辑配色
   AlbumPalette previous_;        // 上一张封面配色
@@ -188,67 +148,41 @@ void draw_default_sleeve(Canvas *canvas, const Rect &bounds) {
   }
 }
 
-SongDetailPage::SongDetailPage(
-  Widget *parent,
-  const float title_height,
-  Property<ImagePtr> &cover
-) :
-  Widget(parent), lyrics_(new SongLyrics(this)), controls_(new DetailControls(this)),
-  title_height_(title_height) {
-  title_.set_alignment(Alignment::CenterLeft);
-  title_.set_color(colors::white);
-  artist_.set_alignment(Alignment::CenterLeft);
-  artist_.set_color(0xbfffffff);
-  forwarded_signal(controls_->lyrics_clicked, lyrics_clicked);
-  bind(cover, [this](const ImagePtr &image) {
-    set_cover(image);
-  });
-  auto &audio = player::bass24_player();
-  connect<&SongDetailPage::on_song_changed>(audio.song_changed);
-  connect(audio.state_changed, [this](const player::PlaybackState state) {
-    if (!visible()) return;
-    if (state == player::PlaybackState::fetching) {
-      title_.set_text("正在加载歌曲…");
-      artist_.set_text("");
-      lyrics_->set_visible(false);
-    } else if (!lyrics_->visible()) {
-      open();
-    }
+AlbumScene::AlbumScene(Widget *parent, AlbumPalette &spectrum) :
+  Widget(parent), spectrum_(spectrum) {
+  set_hit_test_mode(HitTestMode::Ignore);
+  connect(player::bass24_player().state_changed, [this](const player::PlaybackState state) {
+    if (!active_) return;
     const float target = state == player::PlaybackState::playing ? 1.f : .92f;
-    start_animation(scale_, target, 430.f, &scale_, CubicBezier::EaseOut());
+    if (style::prefers_reduced_motion())
+      scale_ = target;
+    else
+      start_animation(scale_, target, 430.f, &scale_, CubicBezier::EaseOut());
     request_repaint();
   });
 }
 
-void SongDetailPage::open() {
-  const auto &audio = player::bass24_player();
-  on_song_changed(audio.current_song());
-  scale_ = .88f;
-  const float target = audio.state() == player::PlaybackState::playing ? 1.f : .92f;
-  start_animation(scale_, target, 550.f, &scale_, CubicBezier::EaseOut());
-}
-
-void SongDetailPage::set_lyrics_active(const bool active) const {
-  controls_->set_lyrics_active(active);
-}
-
-void SongDetailPage::on_song_changed(const std::shared_ptr<const SongInfo> &song) {
-  if (!visible() || !song) return;
-  title_.set_text(song->title);
-  auto subtitle = song->artist;
-  if (!song->album_name.empty()) {
-    if (!subtitle.empty()) subtitle += "  ·  ";
-    subtitle += song->album_name;
+void AlbumScene::activate(bool visible) {
+  active_ = visible;
+  if (!visible) {
+    animation_manager->cancel(&scale_);
+    animation_manager->cancel(&cover_alpha_);
+    cover_alpha_ = 1.f;
+    previous_cover_.reset();
+    previous_backdrop_.reset();
+    return;
   }
-  artist_.set_text(subtitle);
-  lyrics_->set_visible(true);
-  lyrics_->show_song(song->mid);
-  mark_layout_dirty();
+  const float target =
+    player::bass24_player().state() == player::PlaybackState::playing ? 1.f : .92f;
+  scale_ = style::prefers_reduced_motion() ? target : .88f;
+  if (scale_ != target) start_animation(scale_, target, 550.f, &scale_, CubicBezier::EaseOut());
+  request_repaint();
 }
 
-void SongDetailPage::set_cover(const ImagePtr &image) {
+void AlbumScene::set_cover(const ImagePtr &image) {
+  if (backdrop_ && cover_ == image) return;
   // 快速切歌会先收到空封面再收到新图，仍从当前最清晰的一张淡出。
-  if (!visible() || !previous_backdrop_ || cover_alpha_ >= .5f) {
+  if (!active_ || !previous_backdrop_ || cover_alpha_ >= .5f) {
     previous_ = palette_;
     previous_cover_ = cover_;
     previous_backdrop_ = backdrop_;
@@ -258,7 +192,7 @@ void SongDetailPage::set_cover(const ImagePtr &image) {
   backdrop_ = make_backdrop(palette_);
   animation_manager->cancel(&cover_alpha_);
   cover_alpha_ = 1.f;
-  if (visible() && previous_backdrop_) {
+  if (active_ && previous_backdrop_ && !style::prefers_reduced_motion()) {
     cover_alpha_ = 0.f;
     start_animation(0.f, 1.f, 620.f, &cover_alpha_, CubicBezier::EaseInOut());
   } else {
@@ -268,54 +202,11 @@ void SongDetailPage::set_cover(const ImagePtr &image) {
   request_repaint();
 }
 
-void SongDetailPage::layout_children() {
-  const float w = std::min(width(), 1580.f);
-  const float left = (width() - w) * .5f;
-  const auto pad = w * .055f;
-  const auto h = std::max(0.f, height() - 40.f);
-  compact_ = w < 680.f || h < 320.f;
-  const auto controls_h = std::clamp(h * .217f, 102.f, 160.f);
-  const auto bottom = height() - controls_h - std::clamp(h * .04f, 10.f, 40.f);
-  controls_->set_compact(compact_);
-  controls_->set_geometry(left + pad, bottom, w - 2.f * pad, controls_h);
-  const auto size = compact_ ? 19.f : std::clamp(std::round(w * .026f), 21.f, 32.f);
-  const auto info_h = std::min(controls_h * .57f, size * 2.42f);
-  Rect info;
-  if (!compact_) {
-    const auto stage = bottom - title_height_;
-    const auto side = std::min(w * .346f, stage * .68f);
-    const auto cx = left + w * .249f;
-    const auto cy = title_height_ + stage * .495f;
-    sleeve_ = Rect::make_xywh(cx - side * .5f, cy - side * .5f, side, side);
-    const auto buttons = controls_->button_row();
-    info = Rect::make_xywh(
-      left + pad, bottom + buttons.center_y() - info_h * .5f, buttons.left - 24.f, info_h
-    );
-    lyrics_->set_geometry(left + w * .46f, title_height_, w * .52f, stage);
-  } else {
-    const auto side = std::min({ w * .23f, h * .17f, 126.f });
-    sleeve_ = Rect::make_xywh(left + pad, 44.f, side, side);
-    const auto start = sleeve_.right + 16.f;
-    info = Rect::make_xywh(
-      start, sleeve_.center_y() - info_h * .5f, std::max(0.f, left + w - start - pad), info_h
-    );
-    const auto top = sleeve_.bottom + 6.f;
-    const auto inset = std::max(0.f, pad - 14.f);
-    lyrics_->set_geometry(left + inset, top, w - 2.f * inset, std::max(0.f, bottom - top));
-  }
-  title_.set_font(detail_font(size, true, title_.text()));
-  title_.update(Rect::make_xywh(info.left, info.top, info.width(), info.height() * .54f));
-  artist_.set_font(detail_font(std::round(size * .68f), false, artist_.text()));
-  artist_.update(
-    Rect::make_xywh(info.left, info.top + info.height() * .56f, info.width(), info.height() * .44f)
-  );
-  Widget::layout_children();
-}
-
-void SongDetailPage::draw_background(Canvas *canvas) {
+void AlbumScene::draw_background(Canvas *canvas) {
   const auto now = profiling::frame_clock.now;
-  if (player::bass24_player().state() == player::PlaybackState::playing) {
-    phase_ += std::min(.1f, static_cast<float>(now - last_frame_) * .000001f) * .21f;
+  if (active_ && player::bass24_player().state() == player::PlaybackState::playing) {
+    if (!style::prefers_reduced_motion())
+      phase_ += std::min(.1f, static_cast<float>(now - last_frame_) * .000001f) * .21f;
     if (auto *host = attached_window()) host->request_animation_frame();
   }
   last_frame_ = now;
@@ -335,11 +226,11 @@ void SongDetailPage::draw_background(Canvas *canvas) {
     previous_cover_.reset();
   }
   if (backdrop_) canvas->draw_image_rect(backdrop_, rect, cover_alpha_);
-  controls_->set_palette(colors);
+  spectrum_ = colors;
   if (!compact_ && !sleeve_.is_empty()) draw_orbits(canvas, sleeve_, colors, phase_);
 }
 
-void SongDetailPage::paint(Canvas *canvas) {
+void AlbumScene::paint(Canvas *canvas) {
   draw_background(canvas);
   if (sleeve_.is_empty()) return;
   const auto inset = sleeve_.width() * (1.f - scale_) * .5f;
@@ -375,8 +266,6 @@ void SongDetailPage::paint(Canvas *canvas) {
     radius,
     PaintDesc { .color = 0x20ffffff, .stroke_width = 1.f, .style = PaintStyle::Stroke }
   );
-  title_.draw(canvas);
-  artist_.draw(canvas);
 }
 
 } // namespace pages

@@ -59,6 +59,12 @@ public:
   void paint(Canvas *canvas) override;
 
 protected:
+  bool on_mouse_wheel(float, float delta) override {
+    if (mode_ != Mode::Volume || std::abs(delta) <= .001f) return false;
+    adjust(std::copysign(.05f, delta));
+    return true;
+  }
+
   /**
    * 取消拖动时恢复播放进度。
    * @param button 被取消的按键
@@ -117,7 +123,10 @@ private:
    * @param length 轨道长度
    * @param end 当前进度位置
    */
-  void paint_wave(Canvas *canvas, float length, float end) const;
+  void paint_wave(Canvas *canvas, float length, float end);
+
+  CachedPath wave_; // 两段颜色共享同一条路径的描边网格
+  float wave_length_ = -1.f;
 
   Mode mode_;           // 滑条用途
   float preview_ = 0.f; // 拖动时的预览值
@@ -181,27 +190,29 @@ void PlayerSlider::paint(Canvas *canvas) {
   canvas->restore();
 }
 
-void PlayerSlider::paint_wave(Canvas *canvas, const float length, const float end) const {
+void PlayerSlider::paint_wave(Canvas *canvas, const float length, const float end) {
   const auto &palette = ui::theme::theme().colors;
   constexpr float kPeriod = 18.f; // 目标波长
   constexpr float kControl = 4.f; // 控制点到轨道中线的距离
   const int count = std::max(1, static_cast<int>(std::round(length / kPeriod)));
   const float period = length / count;
-  const auto segment = [&](const float left, const float right, const Color color) {
-    if (right <= left) return;
-    // 只构造当前颜色覆盖的周期，在滑块处裁剪。
-    const int first = static_cast<int>(left / period);
+  if (wave_length_ != length) {
     PathBuilder wave;
-    wave.move_to(first * period, 0);
-    for (int i = first; i < count && i * period < right; ++i) {
+    wave.move_to(0, 0);
+    for (int i = 0; i < count; ++i) {
       const float x = i * period;
       wave.quad_to(x + period * .25f, -kControl, x + period * .5f, 0);
       wave.quad_to(x + period * .75f, kControl, x + period, 0);
     }
+    wave_.reset(wave.detach());
+    wave_length_ = length;
+  }
+  const auto segment = [&](const float left, const float right, const Color color) {
+    if (right <= left) return;
     canvas->save();
     canvas->clip_rect(Rect::make_xywh(left, -kControl, right - left, 2 * kControl));
     canvas->draw_path(
-      wave.detach(), PaintDesc { .color = color, .stroke_width = 2.5f, .style = PaintStyle::Stroke }
+      wave_, PaintDesc { .color = color, .stroke_width = 2.5f, .style = PaintStyle::Stroke }
     );
     canvas->restore();
   };

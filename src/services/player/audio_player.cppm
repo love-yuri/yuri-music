@@ -82,6 +82,9 @@ public:
   /** 停止播放并释放当前音源。 */
   virtual void stop() = 0;
 
+  /** 退出账号时丢弃解析中的请求、音源与当前曲目，阻止快捷键恢复上一账号的播放。 */
+  void clear();
+
   /** 暂停当前播放，或开始及恢复播放。 */
   void toggle();
 
@@ -247,9 +250,15 @@ ui::runtime::DetachedTask AudioPlayer::play_song_auto(SongInfo song_info) {
   co_await ui::runtime::ui_thread();
   if (request != play_request_) co_return;
   set_state(PlaybackState::error);
-  ui::components::NotificationService::service().notify(
-    std::format("未找到可用音源：{}", song_info.title), ui::components::NotificationType::Warning
-  );
+}
+
+void AudioPlayer::clear() {
+  stop();
+  reset_source();
+  if (current_song_) {
+    current_song_.reset();
+    song_changed.emit({});
+  }
 }
 
 void AudioPlayer::toggle() {

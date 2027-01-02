@@ -1,0 +1,13 @@
+.home { padding: 0px 5px 12px 5px; }
+.panorama { height: 223px; flex: 0; margin: 21px 0px 16px 0px; }
+.hero { padding: 31px 32px; }
+.date { color: #ffe2d8; text-align: left; font-size: 14px; height: 24px; flex: 0; }
+.daily { color: #fffaf4; text-align: left; font-size: 34px; font-weight: bold; height: 56px; flex: 0; }
+.listen { width: 120px; flex: 0; height: 37px; border-radius: 19px; background-color: #fff4e6; }
+.listen-text { flex: 1; font-size: 14px; font-weight: bold; text-align: center; color: #63344e; }
+.options { gap: 16px; height: 131px; flex: 0; }
+.feature { padding: 0px 24px; justify-content: center; }
+.tight { padding: 0px 10px; }
+.feature-title { color: #fffaff; font-size: 23px; font-weight: bold; text-align: left; height: 36px; flex: 0; }
+.feature-sub { color: #f2eafdcb; font-size: 14px; text-align: left; height: 25px; flex: 0; }
+.recent { margin: 21px 0px 7px 0px; height: 36px; flex: 0; }

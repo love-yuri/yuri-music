@@ -1,0 +1,5 @@
+{
+  "name": "yuri-music",
+  "private": true,
+  "web-types": "./libs/pixel-journey/web-types.json"
+}

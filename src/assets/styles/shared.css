@@ -1,0 +1,23 @@
+@import "./motion.css";
+
+.header { height: 42px; flex: 0; font-size: 29px; font-weight: bold; text-align: left; }
+.subtitle { height: 24px; flex: 0; font-size: 14px; text-align: left; }
+.section { height: 34px; flex: 0; font-size: 20px; font-weight: bold; text-align: left; }
+.primary { height: 39px; flex: 0; border-radius: 20px; font-size: 14px; }
+.secondary { height: 38px; flex: 0; border-radius: 19px; font-size: 14px; }
+.icon { width: 24px; flex: 0; }
+.list-heading { margin-bottom: 12px; }
+.page-retry { height: 24px; flex: 0; }
+.action-slot { width: 36px; flex: 0; justify-content: center; }
+.tap { width: 36px; height: 36px; flex: 0; padding: 7px; }
+.row-title { height: 24px; flex: 0; font-size: 15px; font-weight: bold; text-align: left; }
+.metadata { height: 21px; flex: 0; text-align: left; font-size: 13px; }
+.inline { flex: 0; font-size: 14px; text-align: left; }
+.left { text-align: left; }
+.secondary-text { font-size: 13px; text-align: center; }
+.spacer { flex: 1; height: 0; width: 0; }
+.rule { height: 1px; flex: 0; background-color: #a396bd30; }
+.active-ink { color: #aa395b; }
+@media (prefers-color-scheme: dark) {
+  .active-ink { color: #ffad94; }
+}

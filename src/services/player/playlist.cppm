@@ -9,72 +9,11 @@ import yuri.ui.runtime;
 import :audio_player;
 import :bass24_player;
 
+import :source;
+
 using namespace yuri;
 
-constexpr int kPageSize = 30; // 每次加载的歌曲数量
-
 namespace player {
-
-/** 由 API 分页加载 QQ 音乐歌单，歌曲列表只在 UI 线程读写。 */
-export class PlaylistSource : public ui::runtime::AsyncLifetime {
-public:
-  using SongReady = Signal<const SongInfo *>;
-  using PageReady = Signal<std::span<const SongInfo>>;
-
-  PageReady songs_loaded; // 追加了新一页歌曲的事件
-
-  /**
-   * 创建歌单。
-   * @param info 歌单信息
-   */
-  explicit PlaylistSource(PlayListInfo info);
-
-  /** 返回歌单信息。 */
-  [[nodiscard]] const PlayListInfo &info() const;
-
-  /** 返回已加载的歌曲数量。 */
-  [[nodiscard]] std::size_t size() const;
-
-  /** 返回整个歌单的歌曲数量。 */
-  [[nodiscard]] std::size_t total() const;
-
-  /**
-   * 返回指定位置的歌曲。
-   * @param index 已加载歌曲的下标
-   */
-  [[nodiscard]] SongInfo song(std::size_t index) const;
-
-  /**
-   * 查找已加载歌曲在歌单中的位置。
-   * @param mid 歌曲 mid
-   */
-  [[nodiscard]] std::optional<std::size_t> find_song(std::string_view mid) const;
-
-  /** 请求下一页，完成后在 UI 线程通知订阅者。 */
-  void load_more();
-
-  /**
-   * 按歌单下标取歌，断开返回的连接可取消回调。
-   * @param index 歌曲在完整歌单中的下标
-   * @param ready 在 UI 线程交回歌曲，获取失败时传入空指针
-   */
-  [[nodiscard]] Connection request_song(std::size_t index, SongReady::SlotType ready);
-
-  /** 预留加载完整歌单的入口。 */
-  void load_all();
-
-private:
-  /**
-   * 加载连续的下一页或单独指定的一首歌。
-   * @param begin 请求起点
-   * @param single 单曲请求的完成信号，留空时加载下一页
-   */
-  ui::runtime::DetachedTask fetch(std::size_t begin, std::unique_ptr<SongReady> single = {});
-
-  PlayListInfo info_;                       // 歌单信息，包含歌曲总数
-  std::vector<SongInfo> songs_;             // 从下标 0 开始连续加载的歌曲
-  std::unique_ptr<PageReady> loading_page_; // 滚动和切歌共用的下一页请求
-};
 
 /** 管理歌单的播放顺序、插播队列和当前会话的播放历史。 */
 export class PlaylistPlayer {
@@ -103,6 +42,9 @@ public:
    */
   void play(std::string_view mid);
 
+  /** 从预览的歌曲开始切换，必要时等待下一批推荐。 */
+  void step_from(std::size_t index, bool backwards);
+
   /** 沿播放历史回退，顺序模式下可从歌单位置选择上一首。 */
   void previous();
 
@@ -121,20 +63,33 @@ public:
    */
   void set_random(bool random);
 
+  /** 当前播放源，切换浏览页不修改它。 */
+  [[nodiscard]] const std::shared_ptr<PlaylistSource> &source() const {
+    return source_;
+  }
+
+  Signal<bool> order_changed; // 同步详情和迷你播放栏
+
   /** 返回当前歌单的播放方式。 */
   [[nodiscard]] bool random() const noexcept {
     return random_;
   }
 
-  /** 返回当前歌单内最近的播放路径，从最早保留的一首到最新一首。 */
-  [[nodiscard]] std::vector<SongInfo> history() const;
+  /** 按播放顺序返回当前会话的歌曲 MID。 */
+  [[nodiscard]] std::vector<std::string> history() const;
 
 private:
   struct Entry {
-    SongInfo song;                    // 已选中的歌曲
-    std::optional<std::size_t> index; // 歌单位置，插播时沿用原位置
-    bool queued = false;              // 插播歌曲的下标不代表其自身位置
+    std::optional<std::size_t> index;       // 歌单位置，插播时沿用原位置
+    std::unique_ptr<const SongInfo> queued; // 插播可以来自其他歌单，接管队列中的曲目
   };
+
+  /**
+   * 直接复用歌单中的曲目。歌单只向尾部追加，换源时清空路径。
+   * @param entry 播放路径中的一项
+   * @return 当前歌单或插播队列中的歌曲
+   */
+  [[nodiscard]] const SongInfo &track(const Entry &entry) const;
 
   /**
    * 从当前歌单选择一首歌。
@@ -148,117 +103,23 @@ private:
    * @param entry 本次选中的歌曲和对应的歌单位置
    */
   void play_entry(Entry entry);
+  /**
+   * 切换模式时相同的歌曲不会重复发出 song_changed，队列仍要同步预览位置。
+   * @param entry 要开始播放的曲目
+   */
+  void start(const Entry &entry);
 
   static constexpr std::size_t kMaxHistory = 100;          // 播放历史最多保留的歌曲数
   AudioPlayer &audio_;                                     // 实际播放音频的播放器
   std::shared_ptr<PlaylistSource> source_;                 // 当前播放的歌单
   std::deque<Entry> history_;                              // 当前播放路径
   std::size_t history_pos_ = 0;                            // 当前歌曲在播放路径中的位置
-  std::deque<SongInfo> next_songs_;                        // 一次性插播队列
+  std::deque<std::unique_ptr<const SongInfo>> next_songs_; // 一次性插播队列
   std::mt19937 random_engine_ { std::random_device {}() }; // 随机播放引擎
   bool random_ = false;                                    // 是否启用随机播放
   Connection pending_song_;                                // 仅保留最近一次选曲的回调
   Scope scope_;                                            // 事件连接作用域，最后析构
 };
-
-PlaylistSource::PlaylistSource(PlayListInfo info) : info_(std::move(info)) {
-}
-
-const PlayListInfo &PlaylistSource::info() const {
-  return info_;
-}
-
-std::size_t PlaylistSource::size() const {
-  return songs_.size();
-}
-
-std::size_t PlaylistSource::total() const {
-  if (std::cmp_less_equal(info_.song_count, size())) return size();
-  return static_cast<std::size_t>(info_.song_count);
-}
-
-SongInfo PlaylistSource::song(const std::size_t index) const {
-  return songs_[index];
-}
-
-std::optional<std::size_t> PlaylistSource::find_song(const std::string_view mid) const {
-  const auto found = std::ranges::find(songs_, mid, &SongInfo::mid);
-  if (found == songs_.end()) {
-    return std::nullopt;
-  }
-  return std::optional(static_cast<std::size_t>(found - songs_.begin()));
-}
-
-void PlaylistSource::load_more() {
-  if (loading_page_ || (!songs_.empty() && size() >= total())) return;
-
-  loading_page_ = std::make_unique<PageReady>();
-  fetch(size());
-}
-
-Connection PlaylistSource::request_song(const std::size_t index, SongReady::SlotType ready) {
-  if (index < size()) {
-    ready(&songs_[index]);
-    return {};
-  }
-  if (index >= total()) {
-    ready(nullptr);
-    return {};
-  }
-
-  const auto offset = index - size();
-  if (offset < kPageSize) {
-    load_more();
-    return loading_page_->connect([offset, ready = std::move(ready)](const auto page) mutable {
-      ready(offset < page.size() ? &page[offset] : nullptr);
-    });
-  }
-
-  auto single = std::make_unique<SongReady>();
-  auto connection = single->connect(std::move(ready));
-  fetch(index, std::move(single));
-  return connection;
-}
-
-ui::runtime::DetachedTask
-PlaylistSource::fetch(const std::size_t begin, std::unique_ptr<SongReady> single) {
-  const auto tid = info_.tid;
-  int song_count = 0;
-  std::vector<SongInfo> page;
-  try {
-    const auto result = co_await qqmusic_api::playlist::get_user_playlists_detail(
-      tid, static_cast<int>(begin), single ? 1 : kPageSize
-    );
-    song_count = result.req_1.data.dirinfo.songnum;
-    for (const auto &music : result.req_1.data.songlist) {
-      page.emplace_back(SongInfo::from_api(music));
-    }
-  } catch (const std::exception &error) {
-    yuri::error("加载歌单 {} 失败: {}", tid, error.what());
-    page.clear();
-  }
-
-  co_await ui::runtime::ui_thread();
-  // 单曲请求只交给播放器，不能在连续列表中留下空洞。
-  if (single) {
-    single->emit(page.empty() ? nullptr : &page.front());
-    co_return;
-  }
-
-  const auto ready = std::move(loading_page_);
-  if (song_count > 0) info_.song_count = song_count;
-  if (page.empty()) {
-    ready->emit({});
-    co_return;
-  }
-  songs_.append_range(std::move(page) | std::views::as_rvalue);
-  const auto added = std::span(songs_).subspan(begin);
-  ready->emit(added);
-  songs_loaded.emit(added);
-}
-
-void PlaylistSource::load_all() {
-}
 
 PlaylistPlayer::PlaylistPlayer(AudioPlayer &audio) :
   audio_(audio), random_(store::setting_store->random.get()) {
@@ -268,7 +129,9 @@ PlaylistPlayer::PlaylistPlayer(AudioPlayer &audio) :
 }
 
 void PlaylistPlayer::set_source(const std::shared_ptr<PlaylistSource> &source) {
-  if (source_ != source) {
+  // 恢复上次播放的歌曲时还没有歌单，仍然可能有插播项。
+  if (!source) next_songs_.clear();
+  if (!source || source_ != source) {
     pending_song_.disconnect();
     if (audio_.state() == PlaybackState::fetching) audio_.stop();
     source_ = source;
@@ -279,7 +142,21 @@ void PlaylistPlayer::set_source(const std::shared_ptr<PlaylistSource> &source) {
 
 void PlaylistPlayer::play(const std::string_view mid) {
   if (const auto index = source_ ? source_->find_song(mid) : std::nullopt) {
+    if (source_->ignored(source_->songs()[*index].mid)) return;
     play_at(*index);
+  }
+}
+
+void PlaylistPlayer::step_from(std::size_t index, bool backwards) {
+  if (!source_ || !source_->size()) return;
+  const auto start = backwards ? (index ? index - 1 : source_->size() - 1) : index + 1;
+  const bool wait = !backwards && source_->more();
+  if (auto target = source_->available(start, backwards, !wait)) {
+    play_at(*target);
+  } else if (wait) {
+    play_at(source_->size());
+  } else if (!backwards) {
+    audio_.stop();
   }
 }
 
@@ -288,19 +165,25 @@ void PlaylistPlayer::previous() {
     return;
   }
 
-  if (history_pos_ > 0) {
+  for (auto pos = history_pos_; pos > 0;) {
+    const auto &entry = history_[--pos];
+    if (source_ && !entry.queued && source_->ignored(track(entry).mid)) continue;
     pending_song_.disconnect();
-    audio_.play_song_auto(history_[--history_pos_].song);
+    history_pos_ = pos;
+    start(entry);
     return;
   }
 
   const auto index = history_.front().index;
-  if (random_ || !index) {
+  if (!index || !source_ || (random_ && !source_->discovery())) {
     return;
   }
 
   // 历史已回到起点时，沿歌单向前扩展播放路径。
-  play_at(*index == 0 ? source_->total() - 1 : *index - 1, true);
+  if (const auto before = source_->available(*index ? *index - 1 : source_->size() - 1, true)) {
+    history_pos_ = 0;
+    play_at(*before, true);
+  }
 }
 
 void PlaylistPlayer::next() {
@@ -310,27 +193,34 @@ void PlaylistPlayer::next() {
   if (!next_songs_.empty()) {
     auto song = std::move(next_songs_.front());
     next_songs_.pop_front();
-    play_entry({ std::move(song), index, true });
+    play_entry({ index, std::move(song) });
     return;
   }
 
-  if (history_pos_ + 1 < history_.size()) {
-    audio_.play_song_auto(history_[++history_pos_].song);
+  for (auto pos = history_pos_ + 1; pos < history_.size(); ++pos) {
+    const auto &entry = history_[pos];
+    if (source_ && !entry.queued && source_->ignored(track(entry).mid)) continue;
+    history_pos_ = pos;
+    start(entry);
     return;
   }
 
-  const auto count = source_ ? source_->total() : 0;
+  const auto count = source_ ? source_->size() : 0;
   if (count == 0) {
     return;
   }
 
-  if (!random_) {
-    play_at(index ? (*index + 1) % count : 0);
+  if (!random_ || source_->discovery()) {
+    if (index)
+      step_from(*index, false);
+    else if (const auto first = source_->available(0))
+      play_at(*first);
     return;
   }
 
   // 单独获取的歌曲也有完整歌单下标，只有插播歌曲需要按 mid 查找。
-  const auto excluded = current && current->queued ? source_->find_song(current->song.mid) : index;
+  const auto excluded =
+    current && current->queued ? source_->find_song(current->queued->mid) : index;
   const bool skip_current = count > 1 && excluded && *excluded < count;
   const auto last = count - (skip_current ? 2 : 1);
   auto next_index = std::uniform_int_distribution<std::size_t>(0, last)(random_engine_);
@@ -341,16 +231,24 @@ void PlaylistPlayer::next() {
 }
 
 void PlaylistPlayer::enqueue_next(const SongInfo &song) {
-  next_songs_.push_back(song);
+  next_songs_.push_back(std::make_unique<const SongInfo>(song));
 }
 
 void PlaylistPlayer::set_random(const bool random) {
   random_ = random;
   store::setting_store->random.set(random);
+  order_changed.emit(random);
 }
 
-std::vector<SongInfo> PlaylistPlayer::history() const {
-  return history_ | std::views::transform(&Entry::song) | std::ranges::to<std::vector>();
+const SongInfo &PlaylistPlayer::track(const Entry &entry) const {
+  return entry.queued ? *entry.queued : source_->songs()[*entry.index];
+}
+
+std::vector<std::string> PlaylistPlayer::history() const {
+  std::vector<std::string> mids;
+  mids.reserve(history_.size());
+  for (const auto &entry : history_) mids.push_back(track(entry).mid);
+  return mids;
 }
 
 void PlaylistPlayer::play_at(const std::size_t index, const bool prepend) {
@@ -364,15 +262,26 @@ void PlaylistPlayer::play_at(const std::size_t index, const bool prepend) {
         return;
       }
       if (!prepend) {
-        play_entry({ *song, index });
+        play_entry({ index });
         return;
       }
-      history_.push_front({ *song, index });
+      history_.push_front({ index });
       if (history_.size() > kMaxHistory) {
         history_.pop_back();
       }
-      audio_.play_song_auto(history_.front().song);
+      start(history_.front());
     });
+}
+
+void PlaylistPlayer::start(const Entry &entry) {
+  if (
+    source_ && source_->discovery() && !entry.queued && entry.index
+    && source_->selection() != *entry.index
+  ) {
+    source_->remember(*entry.index);
+    source_->changed.emit();
+  }
+  audio_.play_song_auto(track(entry));
 }
 
 void PlaylistPlayer::play_entry(Entry entry) {
@@ -384,7 +293,10 @@ void PlaylistPlayer::play_entry(Entry entry) {
     history_.pop_front();
   }
   history_pos_ = history_.size() - 1;
-  audio_.play_song_auto(history_.back().song);
+  start(history_.back());
+  if (source_ && source_->discovery() && history_.back().index.value_or(0) + 3 >= source_->size()) {
+    source_->load_more();
+  }
 }
 
 /** 返回应用内共享的歌单播放器。 */

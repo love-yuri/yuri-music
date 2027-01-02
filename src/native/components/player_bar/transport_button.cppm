@@ -53,6 +53,13 @@ public:
    */
   void set_icon_color(Color color, std::optional<Color> outline = std::nullopt);
 
+  /** 按 Vue 中指定的大小调整主按钮和图形比例。 */
+  void set_large(bool value) {
+    large_ = value;
+    set_fixed_height(primary_ ? (value ? 56.f : 40.f) : (value ? 44.f : 36.f));
+    request_repaint();
+  }
+
   /** 缩小次要按钮的悬停底色，保留整个点击区域。 */
   void layout_children() override;
 
@@ -66,8 +73,14 @@ private:
   /** 更新主题色和按钮状态。 */
   void update_style();
 
-  TransportIcon symbol_;              // 当前图标
-  bool primary_;                      // 是否为播放主按钮
+  /** 在符号切换时才替换当前按钮的几何，颜色和悬停状态无需重建。 */
+  void update_geometry();
+  CachedPath path_;
+  CachedPath secondary_;
+
+  TransportIcon symbol_; // 当前图标
+  bool primary_;         // 是否为播放主按钮
+  bool large_ = false;
   bool active_ = false;               // 是否使用强调色
   std::optional<Color> icon_color_;   // 自定义前景色，默认沿用播放栏配色
   std::optional<Color> icon_outline_; // 透明窗口上的切歌图标描边
@@ -93,13 +106,8 @@ Paint icon_stroke(const Color color, const float width) {
   return line;
 }
 
-/**
- * 绘制顺序播放或随机播放箭头。
- * @param canvas 以按钮中心为原点的画布
- * @param shuffle 是否随机播放
- * @param color 图标颜色
- */
-void draw_mode(Canvas *canvas, const bool shuffle, const Color color) {
+/** 创建顺序播放或随机播放箭头。 */
+Path mode_path(const bool shuffle) {
   PathBuilder arrows;
   if (shuffle) {
     arrows.move_to(-8, -5).line_to(-6, -5).cubic_to(-1, -5, 0, 5, 5, 5).line_to(8, 5);
@@ -116,47 +124,34 @@ void draw_mode(Canvas *canvas, const bool shuffle, const Color color) {
         .line_to(3.5f * side, -.5f * side);
     }
   }
-  canvas->draw_path(arrows.detach(), icon_stroke(color, shuffle ? 2.f : 1.8f));
+  return arrows.detach();
 }
 
-/**
- * 绘制切歌图标，上一首由调用处水平翻转。
- * @param canvas 以按钮中心为原点的画布
- * @param paint 填充或描边画笔
- */
-void draw_skip(Canvas *canvas, const Paint &paint) {
-  static const auto triangle =
-    PathBuilder()
-      .move_to(-8, -6)
-      .quad_to(-8, -9, -5.6f, -7.3f)
-      .line_to(3.4f, -1.2f)
-      .quad_to(5.1f, 0, 3.4f, 1.2f)
-      .line_to(-5.6f, 7.3f)
-      .quad_to(-8, 9, -8, 6)
-      .close()
-      .detach();
-  canvas->draw_path(triangle, paint);
-  canvas->draw_round_rect(Rect::make_xywh(5, -8, 3, 16), 1.3f, 1.3f, paint);
+Path skip_path() {
+  return PathBuilder()
+    .move_to(-8, -6)
+    .quad_to(-8, -9, -5.6f, -7.3f)
+    .line_to(3.4f, -1.2f)
+    .quad_to(5.1f, 0, 3.4f, 1.2f)
+    .line_to(-5.6f, 7.3f)
+    .quad_to(-8, 9, -8, 6)
+    .close()
+    .detach();
 }
 
-/**
- * 绘制扬声器及声波或静音标记。
- * @param canvas 以按钮中心为原点的画布
- * @param muted 是否静音
- * @param color 图标颜色
- */
-void draw_speaker(Canvas *canvas, const bool muted, const Color color) {
-  static const auto horn =
-    PathBuilder()
-      .move_to(-8, -3)
-      .line_to(-5, -3)
-      .line_to(-.5f, -7)
-      .line_to(-.5f, 7)
-      .line_to(-5, 3)
-      .line_to(-8, 3)
-      .close()
-      .detach();
-  canvas->draw_path(horn, PaintDesc { .color = color });
+Path horn_path() {
+  return PathBuilder()
+    .move_to(-8, -3)
+    .line_to(-5, -3)
+    .line_to(-.5f, -7)
+    .line_to(-.5f, 7)
+    .line_to(-5, 3)
+    .line_to(-8, 3)
+    .close()
+    .detach();
+}
+
+Path volume_path(const bool muted) {
   PathBuilder mark;
   if (muted) {
     mark.move_to(3, -3).line_to(8, 3).move_to(8, -3).line_to(3, 3);
@@ -164,7 +159,25 @@ void draw_speaker(Canvas *canvas, const bool muted, const Color color) {
     mark.move_to(2.5f, -3.5f).quad_to(5.5f, 0, 2.5f, 3.5f);
     mark.move_to(5.5f, -6).quad_to(11, 0, 5.5f, 6);
   }
-  canvas->draw_path(mark.detach(), icon_stroke(color, 1.6f));
+  return mark.detach();
+}
+
+void TransportButton::update_geometry() {
+  switch (symbol_) {
+    case TransportIcon::Repeat:
+    case TransportIcon::Shuffle: path_.reset(mode_path(symbol_ == TransportIcon::Shuffle)); break;
+    case TransportIcon::Previous:
+    case TransportIcon::Next:
+      path_.reset(skip_path());
+      secondary_.reset(skip_path());
+      break;
+    case TransportIcon::Volume:
+    case TransportIcon::Muted:
+      path_.reset(horn_path());
+      secondary_.reset(volume_path(symbol_ == TransportIcon::Muted));
+      break;
+    default: break;
+  }
 }
 
 /**
@@ -211,6 +224,7 @@ void draw_playback(Canvas *canvas, const TransportIcon icon, const Color color) 
 
 TransportButton::TransportButton(const TransportIcon icon, const bool primary, Widget *parent) :
   Button("", parent), symbol_(icon), primary_(primary) {
+  update_geometry();
   set_cursor(ui::CursorShape::Hand);
   set_min_width(0.f);
   set_preferred_width(primary ? 42.f : 38.f);
@@ -222,7 +236,10 @@ TransportButton::TransportButton(const TransportIcon icon, const bool primary, W
 
 void TransportButton::set_icon(const TransportIcon icon, const bool active) {
   if (symbol_ == icon && active_ == active) return;
-  symbol_ = icon;
+  if (symbol_ != icon) {
+    symbol_ = icon;
+    update_geometry();
+  }
   active_ = active;
   set_enabled(icon != TransportIcon::Loading);
   update_style();
@@ -259,17 +276,30 @@ void TransportButton::paint(Canvas *canvas) {
   canvas->save();
   canvas->clip_rect(local_bounds());
   canvas->translate(width() * .5f, height() * .5f);
+  if (large_) canvas->scale(1.22f, 1.22f);
   switch (symbol_) {
     case TransportIcon::Repeat:
-    case TransportIcon::Shuffle: draw_mode(canvas, symbol_ == TransportIcon::Shuffle, color); break;
+    case TransportIcon::Shuffle:
+      canvas->draw_path(path_, icon_stroke(color, symbol_ == TransportIcon::Shuffle ? 2.f : 1.8f));
+      break;
     case TransportIcon::Previous:
     case TransportIcon::Next:
       if (symbol_ == TransportIcon::Previous) canvas->scale(-1.f, 1.f);
-      if (icon_outline_) draw_skip(canvas, icon_stroke(*icon_outline_, 2.f));
-      draw_skip(canvas, PaintDesc { .color = color });
+      if (icon_outline_) {
+        const auto pen = icon_stroke(*icon_outline_, 2.f);
+        canvas->draw_path(secondary_, pen);
+        canvas->draw_round_rect(Rect::make_xywh(5, -8, 3, 16), 1.3f, 1.3f, pen);
+      }
+      canvas->draw_path(path_, PaintDesc { .color = color });
+      canvas->draw_round_rect(
+        Rect::make_xywh(5, -8, 3, 16), 1.3f, 1.3f, PaintDesc { .color = color }
+      );
       break;
     case TransportIcon::Volume:
-    case TransportIcon::Muted: draw_speaker(canvas, symbol_ == TransportIcon::Muted, color); break;
+    case TransportIcon::Muted:
+      canvas->draw_path(path_, PaintDesc { .color = color });
+      canvas->draw_path(secondary_, icon_stroke(color, 1.6f));
+      break;
     case TransportIcon::Loading:
       if (auto *host = attached_window()) host->request_animation_frame();
       [[fallthrough]];

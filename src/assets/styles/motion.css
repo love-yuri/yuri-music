@@ -1,0 +1,20 @@
+/* 只在首次挂载和用户交互时运动，静止的浏览页没有常驻帧循环。 */
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0px); }
+}
+.arrive { animation: arrive 360ms cubic-bezier(0.18, 0.82, 0.22, 1) both; }
+.touch {
+  border-radius: 12px;
+  transition: background-color 170ms ease-out, transform 190ms ease-out;
+}
+.touch:hover { background-color: #aaa0ce22; }
+.touch:active { background-color: #aa8db632; transform: scale(0.98); }
+.tile { border-radius: 18px; transition: transform 250ms ease-out, box-shadow 250ms ease-out; }
+.tile:hover { transform: translateY(-3px); box-shadow: 0px 8px 16px #1c122928; }
+.tile:active { transform: scale(0.985); }
+@media (prefers-reduced-motion: reduce) {
+  .arrive { animation: none; }
+  .touch { transition: none; }
+  .tile { transition: none; }
+}

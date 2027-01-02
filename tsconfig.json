@@ -1,0 +1,20 @@
+{
+  "extends": "./libs/pixel-journey/tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "paths": {
+      "yuri-ui": ["./libs/pixel-journey/types/yuri-ui.d.ts"],
+      "@app/*": ["./generated/types/app-*"],
+      "@yuri/*": ["./generated/types/yuri-*"]
+    }
+  },
+  "vueCompilerOptions": {
+    "globalTypesPath": "./.cache/vue-global-types.d.ts"
+  },
+  "include": [
+    "src/**/*.vue",
+    "generated/types/**/*.d.ts",
+    "./libs/pixel-journey/types/**/*.d.ts"
+  ]
+}

@@ -70,6 +70,7 @@ private:
 
 /** 成员名即配置键，新增配置只需在这里声明属性及默认值。 */
 struct SettingFields {
+  SQLiteProperty<bool> dark { true };        // 沉浸主题
   SQLiteProperty<float> volume { 1.0f };     // 播放音量
   SQLiteProperty<std::string> last_song_mid; // 上次成功播放的歌曲 mid
   SQLiteProperty<bool> random { false };     // 是否随机播放

@@ -12,16 +12,6 @@ using ui::layout::Insets;
 export namespace controls::player_bar {
 
 /**
- * 统一时间和音量标签的字号与主题色。
- * @param label 播放栏辅助文字
- */
-void style_caption(Label &label) {
-  label.set_style_override([](LabelStyle &style, const ui::theme::Theme &theme) {
-    style = { 12.f, theme.colors.text_body };
-  });
-}
-
-/**
  * 次要按钮的悬停底色居中，窄窗下不超出点击区域。
  * @param bounds 按钮本地边界
  * @return 底色区域
@@ -52,7 +42,7 @@ ButtonStyles player_button_styles(
     .foreground = primary ? palette.accent_fg : foreground,
     .padding = Insets(0.f),
     .border_width = 0.f,
-    .radius = primary ? 21.f : 6.f,
+    .radius = primary ? 32.f : 6.f,
     .font_size = font_size,
   };
   ButtonStyles styles { normal, normal, normal, normal };

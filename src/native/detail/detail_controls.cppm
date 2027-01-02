@@ -17,10 +17,10 @@ using render::PaintDesc;
 
 namespace pages {
 
-enum class DetailAction { Mode, Previous, Play, Next, Lyrics };
+export enum class DetailAction { Mode, Previous, Play, Next, Lyrics };
 
 /** 沉浸页的单色播放按钮。 */
-class DetailButton final : public Button {
+export class DetailButton final : public Button {
 public:
   /**
    * 创建播放按钮。
@@ -35,22 +35,28 @@ public:
    */
   void paint(Canvas *canvas) override;
 
-  bool selected = false; // 桌面歌词开启状态
+  void set_selected(bool value) {
+    selected = value;
+    request_repaint();
+  }
 
 private:
+  bool selected = false;
   DetailAction action_; // 按钮用途
+  CachedPath icon_;     // 仅 DPI、图形或缩放改变时重新细分路径
+  bool shuffled_ = false;
 };
 
 /** 用频谱作为进度轨道，拖动结束后才修改音频位置。 */
-class DetailSlider final : public MouseWidget {
+export class DetailSlider final : public MouseWidget {
 public:
   /**
    * 创建进度条。
    * @param parent 控件区
    */
-  explicit DetailSlider(Widget *parent);
+  DetailSlider(Widget *parent, const AlbumPalette &palette);
 
-  AlbumPalette palette; // 当前专辑的渐变色标
+  const AlbumPalette &palette; // 当前专辑的渐变色标
 
   /**
    * 绘制轨道和拖动预览时间。
@@ -103,47 +109,6 @@ private:
   std::uint64_t song_ = 0;       // 当前选曲序号
 };
 
-/** 底部播放控制区，频谱和进度共用一条贯穿页面的时间轴。 */
-export class DetailControls final : public Widget {
-public:
-  /**
-   * 连接播放、切歌及播放模式。
-   * @param parent 歌曲详情页
-   */
-  explicit DetailControls(Widget *parent);
-
-  Signal<> lyrics_clicked; // 切换桌面歌词
-
-  /**
-   * 同步桌面歌词的开关状态。
-   * @param active 是否已打开
-   */
-  void set_lyrics_active(bool active) const;
-
-  /**
-   * 更新频谱色标。
-   * @param palette 当前显示的专辑配色
-   */
-  void set_palette(const AlbumPalette &palette) const;
-
-  /**
-   * 空间不足时将按钮居中，宽屏时为左侧歌曲信息留出空间。
-   * @param compact 是否使用窄屏布局
-   */
-  void set_compact(bool compact);
-
-  /** 返回播放按钮所在区域，供宽屏标题对齐并避让按钮。 */
-  [[nodiscard]] Rect button_row() const;
-
-  /** 按照可用空间排列频谱时间轴和播放按钮。 */
-  void layout_children() override;
-
-private:
-  DetailSlider *progress_;            // 进度
-  std::array<DetailButton *, 5> row_; // 传输控制
-  bool compact_ = false;              // 按钮居中排列
-};
-
 /**
  * 创建圆头线条。
  * @param color 前景色
@@ -156,29 +121,47 @@ Paint detail_stroke(const Color color, const float width) {
   return stroke;
 }
 
-/**
- * 绘制圆角播放三角形，可成对绘制为上一首和下一首。
- * @param canvas 以图标中心为原点的画布
- * @param x 水平偏移
- * @param scale 缩放比例
- * @param color 图形颜色
- */
+/** 三角形和歌词图标只在构造按钮时生成，播放模式切换时单独更换顺序图标。 */
+Path triangle_path() {
+  return PathBuilder()
+    .move_to(-10.f, -12.f)
+    .quad_to(-10.f, -16.f, -6.f, -14.f)
+    .line_to(13.f, -2.6f)
+    .quad_to(17.f, 0.f, 13.f, 2.6f)
+    .line_to(-6.f, 14.f)
+    .quad_to(-10.f, 16.f, -10.f, 12.f)
+    .close()
+    .detach();
+}
+
+Path lyrics_path() {
+  return PathBuilder()
+    .move_to(-6, -8)
+    .line_to(6, -8)
+    .quad_to(10, -8, 10, -4)
+    .line_to(10, 3)
+    .quad_to(10, 7, 6, 7)
+    .line_to(-2, 7)
+    .line_to(-6, 10)
+    .line_to(-6, 7)
+    .quad_to(-10, 7, -10, 3)
+    .line_to(-10, -4)
+    .quad_to(-10, -8, -6, -8)
+    .close()
+    .move_to(-5, -3)
+    .line_to(5, -3)
+    .move_to(-5, 2)
+    .line_to(2, 2)
+    .detach();
+}
+
 void draw_triangle(
   Canvas *canvas,
+  CachedPath &shape,
   const float x,
   const float scale,
   const Color color = colors::white
 ) {
-  static const auto shape =
-    PathBuilder()
-      .move_to(-10.f, -12.f)
-      .quad_to(-10.f, -16.f, -6.f, -14.f)
-      .line_to(13.f, -2.6f)
-      .quad_to(17.f, 0.f, 13.f, 2.6f)
-      .line_to(-6.f, 14.f)
-      .quad_to(-10.f, 16.f, -10.f, 12.f)
-      .close()
-      .detach();
   canvas->save();
   canvas->translate(x, 0.f);
   canvas->scale(scale, scale);
@@ -186,12 +169,7 @@ void draw_triangle(
   canvas->restore();
 }
 
-/**
- * 绘制顺序和随机播放标记。
- * @param canvas 图标画布
- * @param random 是否随机播放
- */
-void draw_order(Canvas *canvas, const bool random) {
+Path order_path(const bool random) {
   PathBuilder lines;
   if (random) {
     lines.move_to(-9, -5).cubic_to(0, -5, 0, 5, 9, 5);
@@ -205,7 +183,7 @@ void draw_order(Canvas *canvas, const bool random) {
     lines.move_to(9, -4).line_to(9, 2).quad_to(9, 6, 5, 6).line_to(-5, 6);
     lines.move_to(-2, 3).line_to(-5, 6).line_to(-2, 9);
   }
-  canvas->draw_path(lines.detach(), detail_stroke(0xdfffffff, 2.f));
+  return lines.detach();
 }
 
 /**
@@ -218,6 +196,11 @@ std::string detail_time(const int seconds) {
 
 DetailButton::DetailButton(Widget *parent, const DetailAction action) :
   Button("", parent), action_(action) {
+  switch (action_) {
+    case DetailAction::Mode: icon_.reset(order_path(false)); break;
+    case DetailAction::Lyrics: icon_.reset(lyrics_path()); break;
+    default: icon_.reset(triangle_path()); break;
+  }
   set_min_size(0.f, 0.f);
   set_cursor(CursorShape::Hand);
 }
@@ -237,12 +220,18 @@ void DetailButton::paint(Canvas *canvas) {
   const auto scale = std::min(1.f, height() / 42.f) * (is_pressed() ? .87f : 1.f);
   canvas->scale(scale, scale);
   switch (action_) {
-    case DetailAction::Mode: draw_order(canvas, random); break;
+    case DetailAction::Mode:
+      if (random != shuffled_) {
+        shuffled_ = random;
+        icon_.reset(order_path(random));
+      }
+      canvas->draw_path(icon_, detail_stroke(0xdfffffff, 2.f));
+      break;
     case DetailAction::Previous:
     case DetailAction::Next:
       if (action_ == DetailAction::Previous) canvas->scale(-1.f, 1.f);
-      draw_triangle(canvas, -9.f, .62f);
-      draw_triangle(canvas, 5.f, .62f);
+      draw_triangle(canvas, icon_, -9.f, .62f);
+      draw_triangle(canvas, icon_, 5.f, .62f);
       break;
     case DetailAction::Play: {
       constexpr Color kInk = 0xff191b29;
@@ -267,37 +256,19 @@ void DetailButton::paint(Canvas *canvas) {
         }
         if (attached_window()) attached_window()->request_animation_frame();
       } else {
-        draw_triangle(canvas, 0.f, 1.f, kInk);
+        draw_triangle(canvas, icon_, 0.f, 1.f, kInk);
       }
       break;
     }
     case DetailAction::Lyrics: {
-      static const auto bubble =
-        PathBuilder()
-          .move_to(-6, -8)
-          .line_to(6, -8)
-          .quad_to(10, -8, 10, -4)
-          .line_to(10, 3)
-          .quad_to(10, 7, 6, 7)
-          .line_to(-2, 7)
-          .line_to(-6, 10)
-          .line_to(-6, 7)
-          .quad_to(-10, 7, -10, 3)
-          .line_to(-10, -4)
-          .quad_to(-10, -8, -6, -8)
-          .close()
-          .move_to(-5, -3)
-          .line_to(5, -3)
-          .move_to(-5, 2)
-          .line_to(2, 2)
-          .detach();
-      canvas->draw_path(bubble, detail_stroke(0xdfffffff, 1.9f));
+      canvas->draw_path(icon_, detail_stroke(0xdfffffff, 1.9f));
       break;
     }
   }
 }
 
-DetailSlider::DetailSlider(Widget *parent) : MouseWidget(parent) {
+DetailSlider::DetailSlider(Widget *parent, const AlbumPalette &colors) :
+  MouseWidget(parent), palette(colors) {
   set_cursor(CursorShape::Hand);
   for (auto *label : { &elapsed_, &remaining_ }) {
     label->set_font(detail_font(13.f, true, "0:00"));
@@ -374,62 +345,6 @@ bool DetailSlider::on_mouse_release(const MouseButton button, const float x, con
   auto &audio = player::bass24_player();
   audio.seek(audio.duration() * ratio_);
   return true;
-}
-
-DetailControls::DetailControls(Widget *parent) : Widget(parent) {
-  progress_ = new DetailSlider(this);
-  using enum DetailAction;
-  row_ = { new DetailButton(this, Mode),
-           new DetailButton(this, Previous),
-           new DetailButton(this, Play),
-           new DetailButton(this, Next),
-           new DetailButton(this, Lyrics) };
-  auto &playlist = player::playlist_player();
-  auto &audio = player::bass24_player();
-  connect(row_[0]->clicked, [this] {
-    auto &list = player::playlist_player();
-    list.set_random(!list.random());
-    request_repaint();
-  });
-  connect<&player::PlaylistPlayer::previous>(row_[1]->clicked, &playlist);
-  connect<&player::AudioPlayer::toggle>(row_[2]->clicked, &audio);
-  connect<&player::PlaylistPlayer::next>(row_[3]->clicked, &playlist);
-  row_[4]->set_visible(supports_multiple_windows());
-  forwarded_signal(row_[4]->clicked, lyrics_clicked);
-}
-
-void DetailControls::set_lyrics_active(const bool active) const {
-  row_[4]->selected = active;
-  request_repaint();
-}
-
-void DetailControls::set_palette(const AlbumPalette &palette) const {
-  progress_->palette = palette;
-}
-
-void DetailControls::set_compact(const bool compact) {
-  if (compact_ == compact) return;
-  compact_ = compact;
-  mark_layout_dirty();
-}
-
-Rect DetailControls::button_row() const {
-  const auto span = compact_ ? std::min(width(), 356.f) : std::min(width() * .51f, 384.f);
-  const auto left = (width() - span) * (compact_ ? .5f : 1.f);
-  return Rect::make_xywh(left, height() * .5f, span, height() * .5f);
-}
-
-void DetailControls::layout_children() {
-  progress_->set_geometry(0, 0, width(), height() * .435f);
-  const auto buttons = button_row();
-  const auto key = std::min({ 62.f, buttons.width() * .198f, buttons.height() });
-  for (std::size_t i = 0; i < row_.size(); ++i) {
-    const float size = i == 2 ? key : std::min(43.f, key * .83f);
-    const auto inset = std::min(20.f, size * .5f);
-    const float x = std::lerp(buttons.left + inset, buttons.right - inset, i * .25f);
-    row_[i]->set_geometry(x - size * .5f, buttons.center_y() - size * .5f, size, size);
-  }
-  Widget::layout_children();
 }
 
 } // namespace pages
