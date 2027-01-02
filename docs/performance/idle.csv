@@ -1,0 +1,3 @@
+version,round,width,height,dpi,visible,responding,seconds,cpu_s,cpu_percent_single,logical_cpus,working_mib,private_mib,threads,handles,image_bytes,exit_code
+old,1,1080,740,120,False,True,9.5004899,0,0,16,56.65625,56.03515625,28,1059,3991552,-1073740940
+new,1,1080,740,120,False,True,9.4872778,0,0,16,55.3125,56.11328125,28,1062,5585920,0
