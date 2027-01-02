@@ -105,13 +105,17 @@ Bass24Player::Bass24Player() {
 }
 
 ui::runtime::DetachedTask Bass24Player::restore_song(const std::string mid) {
-  const auto track = co_await get_song_info(mid);
-  if (!track) co_return;
-  const auto song = std::make_shared<const SongInfo>(SongInfo::from_api(*track));
-  co_await ui::runtime::ui_thread();
-  // 用户已选歌时，迟到的恢复请求不能覆盖当前歌曲。
-  if (!current_song() && play_request_ == 0) {
-    set_current_song(song);
+  try {
+    const auto track = co_await get_song_info(mid);
+    if (!track) co_return;
+    const auto song = std::make_shared<const SongInfo>(SongInfo::from_api(*track));
+    co_await ui::runtime::ui_thread();
+    // 用户已选歌时，迟到的恢复请求不能覆盖当前歌曲。
+    if (!current_song() && play_request_ == 0) {
+      set_current_song(song);
+    }
+  } catch (const std::exception &) {
+    // 获取详情失败时保留本地 MID，下次启动可重试。
   }
 }
 
@@ -152,6 +156,11 @@ Bass24Player::open_source(AudioSource source, const AudioQuality quality) {
 
   // 音源真正开始播放后才替换记录，打开失败时保留上一首。
   store::setting_store->last_song_mid.set(current_song()->mid);
+  try {
+    store::remember(store::user_profile_store->account, current_song()->mid);
+  } catch (const std::exception &error) {
+    yuri::warn("保存最近播放失败: {}", error.what());
+  }
   set_state(PlaybackState::playing);
 }
 

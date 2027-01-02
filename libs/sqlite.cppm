@@ -772,6 +772,20 @@ CREATE TABLE IF NOT EXISTS setting (
   value TEXT NOT NULL
 ) WITHOUT ROWID;
 
+CREATE TABLE IF NOT EXISTS recent_track (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner TEXT NOT NULL,
+  mid TEXT NOT NULL,
+  played_at INTEGER NOT NULL,
+  UNIQUE(owner, mid)
+);
+CREATE INDEX IF NOT EXISTS recent_owner ON recent_track(owner, seq DESC);
+CREATE TRIGGER IF NOT EXISTS limit_recent AFTER INSERT ON recent_track
+BEGIN
+  DELETE FROM recent_track WHERE owner = NEW.owner AND seq <= (
+    SELECT seq FROM recent_track WHERE owner = NEW.owner ORDER BY seq DESC LIMIT 1 OFFSET 500
+  );
+END;
 COMMIT;
 )sql";
   static Database instance("yuri-music.db", kInitScript); // 项目数据库服务
