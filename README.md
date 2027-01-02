@@ -38,7 +38,7 @@ Start-Process -FilePath "$PWD/output/yuri-music.exe" -WorkingDirectory "$PWD/out
 
 ## 构建
 
-主工程直接使用 Git 子模块 `libs/pixel-journey` 和 `libs/qq-music-api`。在仓库根目录运行 CMake，YUC 从 `YURI_SOURCE_DIR` 定位本仓库的 UI 库。请配套使用支持生成 `main.cpp` 的 YUC 和支持 `yuri_add_views(... MAIN ...)` 的 Pixel Journey。
+主工程使用 `libs/yuri-ui` 和 `libs/qq-music-api`。在仓库根目录运行 CMake，YUC 从 `YURI_SOURCE_DIR` 定位框架。请配套使用支持生成 `main.cpp` 的 YUC 和支持 `yuri_add_views(... MAIN ...)` 的 Yuri UI。若 `libs/yuri-ui` 已联接到共享源码，初始化子模块时只需运行 `git submodule update --init libs/qq-music-api`。
 
 发行版以 [app.vue](src/app.vue) 为入口。YUC 读取其中的 `<app lang="json">` 配置，生成 `generated/cppm/main.cpp` 和视图模块。服务按 `services` 数组顺序注册，主窗口销毁后逆序释放。自定义 [MainWindow](src/native/windows/main_window.cppm) 负责挂载根组件、标题栏和详情页。桌面歌词与性能监测由各自的原生窗口挂载。修改入口时只需编辑源文件并重新构建，生成目录无需提交。
 
@@ -46,7 +46,7 @@ Start-Process -FilePath "$PWD/output/yuri-music.exe" -WorkingDirectory "$PWD/out
 
 可直接运行原有的 `yuri-music.bat`。它在 `build/release` 下编译并输出到 `output/`。需要运行测试或生成压缩包时使用下方 PowerShell 脚本。
 
-需要 Windows x64、支持 C++23 模块和 `import std` 的 MSVC、CMake 4、Ninja、Vulkan SDK、vcpkg 和匹配的 YUC。项目依赖 `libs/pixel-journey`、`libs/qq-music-api` 的本轮改动，详见[同步清单](docs/changes.md)。vcpkg 需有 x64 的 freetype、libpng、libjpeg-turbo、expat、curl、glaze。BASS 及 SQLite 沿用项目本地依赖。
+需要 Windows x64、支持 C++23 模块和 `import std` 的 MSVC、CMake 4、Ninja、Vulkan SDK、vcpkg 和匹配的 YUC。项目依赖 `libs/yuri-ui`、`libs/qq-music-api` 的本轮改动，详见[同步清单](docs/changes.md)。vcpkg 需有 x64 的 freetype、libpng、libjpeg-turbo、expat、curl、glaze。BASS 及 SQLite 沿用项目本地依赖。
 
 从项目根目录执行。PowerShell 脚本会在需要时载入 Visual Studio x64 开发环境。
 
@@ -80,7 +80,7 @@ Pop-Location
 布局、样式、插槽和事件绑定在 Vue 与 [CSS](src/assets/styles/) 中。[music.cppm](src/stores/music.cppm) 导出状态和操作。原生窗口、播放与网络逻辑、封面和频谱绘制、歌词排版等由 C++ 承担。在 CLion 中打开项目根目录，首次克隆或更新原生接口后可用下列命令刷新补全。
 
 ```powershell
-yuc types --metadata libs/pixel-journey/metadata/yuri-ui.json
+yuc types --metadata libs/yuri-ui/metadata/yuri-ui.json
 ```
 
 [package.json](package.json) 只指向 UI 库的 Web Types。[tsconfig.json](tsconfig.json) 和声明文件只供 CLion 补全。页面由 YUC 自行解析和校验，CMake 负责生成和编译原生模块。编辑 CSS 后保存即可参与下一次增量构建。
@@ -111,7 +111,7 @@ yuc types --metadata libs/pixel-journey/metadata/yuri-ui.json
 
 ## 验证
 
-在已安装 .NET 11 SDK 并发布 YUC 的机器上，执行 `.\scripts\check.ps1` 可一次验证编译器、SDK 声明、模板和原生行为。脚本默认从 PATH 内的 `publish\yuc.exe` 定位编译器源码，也可传入 `-YucRoot C:\love-yuri\yuc`。测试期间 `PIXEL_JOURNEY_ROOT` 指向本项目的 `libs/pixel-journey`，结束后恢复。
+在已安装 .NET 11 SDK 并发布 YUC 的机器上，执行 `.\scripts\check.ps1` 可一次验证编译器、SDK 声明、模板和原生行为。脚本默认从 PATH 内的 `publish\yuc.exe` 定位编译器源码，也可传入 `-YucRoot C:\love-yuri\yuc`。测试期间 `YURI_UI_ROOT` 指向本项目的 `libs/yuri-ui`，结束后恢复。
 
 离线回归使用合成的静音 PCM、合成的曲目和临时数据库。`build-verify/qa/offline.log` 和同目录 PNG 用于复查交互与画面。桌面程序包含原生绘制组件，整页效果请看应用或验证程序截图。YUC 独立预览器可检查不依赖业务工厂的组件。
 
@@ -121,7 +121,7 @@ yuc types --metadata libs/pixel-journey/metadata/yuri-ui.json
 
 | 项目 | 用途 |
 | --- | --- |
-| [Pixel Journey](https://github.com/love-yuri/pixel-journey) | 项目的 C++23 桌面 UI 框架，自研 2D 渲染器，渲染后端为 Direct3D 11（Windows 默认）或 Vulkan，平台层 Linux 走 Wayland、Windows 走 Win32、Android 走 NativeActivity |
+| [Yuri UI](https://github.com/love-yuri/yuri-ui) | 项目的 C++23 桌面 UI 框架，自研 2D 渲染器，渲染后端为 Direct3D 11（Windows 默认）或 Vulkan，平台层 Linux 走 Wayland、Windows 走 Win32、Android 走 NativeActivity |
 | [qq-music-api](https://github.com/love-yuri/qq-music-api) | QQ 音乐 API 的 C++23 封装，负责登录、用户资料、歌单和歌曲数据访问 |
 | [BASS](https://www.un4seen.com/bass.html) | 音频播放与 FLAC 支持 |
 | [apple-like-waves](https://github.com/kmgcc/apple-like-waves) | 音频频谱律动算法 |
@@ -131,7 +131,7 @@ yuc types --metadata libs/pixel-journey/metadata/yuri-ui.json
 Linux 和 Android 共用 YUC 生成的入口，构建机需要能直接运行宿主版本的 `yuc`。Android 构建会将生成的 `main` 重命名为 `yuri_main`，由 [NativeActivity 入口](android/entry.cpp) 调用。本次迁移已在 Windows x64 上验证。
 
 - Linux 版需要原生 Wayland 会话。窗口后端的构建依赖见
-  [Pixel Journey 构建文档](libs/pixel-journey/README.md#快速开始)。
+  [Yuri UI 构建文档](libs/yuri-ui/README.md#快速开始)。
 - Linux 托盘使用 GIO（`gio-2.0`，由 GLib 提供）。
 - Android 版需要 JDK 17+ 与 Android NDK r30+，最低支持 Android 14（API 34）。
   首次构建会自动下载缺少的 Android SDK Platform 与 Build Tools，也可通过 `ANDROID_HOME`、

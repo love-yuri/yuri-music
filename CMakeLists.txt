@@ -9,7 +9,7 @@ if(COMMAND cmake_diagnostic)
   cmake_diagnostic(SET CMD_EXPERIMENTAL IGNORE)
 endif()
 
-set(YURI_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/pixel-journey")
+set(YURI_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/yuri-ui")
 
 include("${YURI_SOURCE_DIR}/cmake/toolchain.cmake")
 include("${YURI_SOURCE_DIR}/cmake/cxx_modules.cmake")
@@ -48,7 +48,7 @@ if(app_modules)
 endif()
 include(cmake/yuri-lib.cmake)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  # pixel-journey 子目录内的 find_package(PkgConfig) 只作用于子作用域，顶层需单独调用
+  # yuri-ui 子目录内的 find_package(PkgConfig) 只作用于子作用域，顶层需单独调用
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
   target_link_libraries(${PROJECT_NAME} PRIVATE PkgConfig::GIO)

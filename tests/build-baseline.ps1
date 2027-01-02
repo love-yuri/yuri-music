@@ -6,9 +6,12 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
 $copy = Join-Path $root "build-baseline-src"
 $build = Join-Path $root "build-baseline"
 $null = New-Item -ItemType Directory -Path $copy -Force
+# 基线使用原工程自己的 CMake 和配套源码，兼容改名前的历史快照。
+$ui = if (Test-Path -LiteralPath "$from/libs/yuri-ui") { 'libs/yuri-ui' } else { 'libs/pixel-journey' }
 foreach ($part in 'CMakeLists.txt','src','cmake','resources','libs/bass24','libs/sqlite3','libs/bass24.cppm','libs/sqlite.cppm',
-  'libs/pixel-journey/CMakeLists.txt','libs/pixel-journey/src','libs/pixel-journey/cmake','libs/pixel-journey/examples',
-  'libs/pixel-journey/test','libs/pixel-journey/script','libs/qq-music-api/CMakeLists.txt','libs/qq-music-api/src') {
+  "$ui/CMakeLists.txt","$ui/src","$ui/cmake","$ui/examples","$ui/test","$ui/script",
+  'libs/qq-music-api/CMakeLists.txt','libs/qq-music-api/src') {
+  if ($part -eq "$ui/examples" -and !(Test-Path -LiteralPath "$from/$part")) { continue }
   $target = Join-Path $copy $part
   $parent = Split-Path -Parent $target
   $null = New-Item -ItemType Directory -Path $parent -Force

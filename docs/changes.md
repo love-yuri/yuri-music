@@ -7,24 +7,24 @@
 | 位置 | 基线 | 本次改动 |
 | --- | --- | --- |
 | `C:\love-yuri\yuc` | `f013226e17a0` | 虚拟列表预取、菜单插槽、锚定弹层、动态类过渡、原生默认插槽、记录类型和按键更新、CLion 补全及测试 |
-| [libs/pixel-journey](../libs/pixel-journey/) | `8a560f5e2b10` | 原生延迟菜单与输入路由、响应式主题、条件视图、列表行复用、绘制与缓存、预览器、元数据、Types 和 Web Types |
+| [libs/yuri-ui](../libs/yuri-ui/) | `8a560f5e2b10` | 原生延迟菜单与输入路由、响应式主题、条件视图、列表行复用、绘制与缓存、预览器、元数据、Types 和 Web Types |
 | [libs/qq-music-api](../libs/qq-music-api/) | `d72ec6308567` | `src/discovery` 的推荐、歌曲反馈与收藏专辑，`src/playlist` 的喜欢索引、写入校验，以及 `src/qq_music_api.cppm` 的模块导出 |
 | [播放器](../) | `a5a6dc317ae3` | Vue、CSS、业务模块、播放器、CMake、依赖配置、平台入口、构建和验证脚本 |
 
-应用保留原有的两个 Git 子模块路径及远端。UI 子模块已快进到上表中的提交，后续本地改动和 QQ 接口改动留在各自的工作区。提交时先在子模块内检查改动和新增文件，再更新主仓库的两个子模块引用。YUC 编译器仍在 `C:\love-yuri\yuc` 维护，构建时使用 PATH 中发布的 `yuc.exe`。
+应用通过 `libs/yuri-ui` 使用框架，两个子模块的远端保持不变。该路径在本机联接到共享源码，切换框架版本会影响所有使用它的工程。提交时先在子模块内检查改动和新增文件，再更新主仓库的两个子模块引用。YUC 编译器仍在 `C:\love-yuri\yuc` 维护，构建时使用 PATH 中发布的 `yuc.exe`。
 
 本机 `dist/yuri-music-changes.zip` 里有 `app/` 的源码和 `patches/` 下三个独立的 Git 补丁。补丁对应表中基线，已排除本次工作前 YUC 新建项目命令及其测试的本地修改。已修改过的本机目录无需再应用一次。迁到干净的对应基线时，可从解压目录运行下列检查，检查通过后将 `--check` 删除即可应用。
 
 ```powershell
 $patches = (Resolve-Path ./patches).Path
 git -C C:\love-yuri\yuc apply --check "$patches/yuc.patch"
-git -C ./app/libs/pixel-journey apply --check "$patches/yuri-ui.patch"
+git -C ./app/libs/yuri-ui apply --check "$patches/yuri-ui.patch"
 git -C ./app/libs/qq-music-api apply --check "$patches/qq-music-api.patch"
 ```
 
 请先在 `app/libs` 下准备好对应提交的两份子库。YUC 执行 `publish-aot.bat` 后，运行 `Get-Command yuc` 可检查实际命中的可执行文件。本机已发布到 `C:\love-yuri\yuc\publish\yuc.exe`。
 
-若解压目录同时包含 `app/`、`yuc/` 和 `patches/`，完成子库准备和补丁应用后，可从此目录执行 `.\app\scripts\check.ps1 -YucRoot .\yuc`。在解压目录单独运行 YUC 的 .NET 测试时，请设置 `$env:PIXEL_JOURNEY_ROOT = (Resolve-Path .\app\libs\pixel-journey).Path`，避免其默认目录搜索找到未更新的 UI 库。
+若解压目录同时包含 `app/`、`yuc/` 和 `patches/`，完成子库准备和补丁应用后，可从此目录执行 `.\app\scripts\check.ps1 -YucRoot .\yuc`。在解压目录单独运行 YUC 的 .NET 测试时，请设置 `$env:YURI_UI_ROOT = (Resolve-Path .\app\libs\yuri-ui).Path`，避免其默认目录搜索找到未更新的 UI 库。
 
 ## 页面与状态
 
@@ -49,9 +49,9 @@ git -C ./app/libs/qq-music-api apply --check "$patches/qq-music-api.patch"
 ## 列表布局与连续翻页
 
 - [歌单](../src/pages/tracks.vue) 和 [专辑](../src/pages/albums.vue) 移除了标题下的横线。可滚动区域延伸至播放栏上沿，保留播放栏自己的分隔线。追加数据时不再插入底部加载提示。失败时可以在原副标题位置点击重试，已有内容和滚动位置保留。
-- [LazyColumn](../libs/pixel-journey/src/ui/dsl/list.cppm) 用 `prefetch` 指定提前请求的行数，用 `overscan` 单独设置视口两侧额外挂载的行数。歌单提前 12 行，专辑提前 8 行，均约为 768 个逻辑像素。默认值 0 保留末行进入视口时触发的行为。新属性已接入 YUC 语义检查、IR、C++、预览和类型补全。
+- [LazyColumn](../libs/yuri-ui/src/ui/dsl/list.cppm) 用 `prefetch` 指定提前请求的行数，用 `overscan` 单独设置视口两侧额外挂载的行数。歌单提前 12 行，专辑提前 8 行，均约为 768 个逻辑像素。默认值 0 保留末行进入视口时触发的行为。新属性已接入 YUC 语义检查、IR、C++、预览和类型补全。
 - 滚轮动画按目标位置提早请求。短页返回后如果仍在阈值内，继续补页。离开范围或销毁页面时取消尚未发出的请求。列表按稳定键复用内容相同的行，追加到挂载范围外时跳过索引重建。拖动滑块时收到数据，下一次移动从当前指针和歌曲位置继续。
-- [原生交互回归](../libs/pixel-journey/test/mouse_dispatch_test.cppm) 模拟每 64 毫秒滚动 80 像素，每页 5 行、延迟 192 毫秒。追加 10 页后，176 帧的滚动位置与预先载入全部内容完全一致。[应用回归](../tests/verify.cpp) 检查普通窗口与窄窗下的列表边界，并逐像素比对追加 50 首前后的可见歌曲区域，排除长度会变化的滚动条。
+- [原生交互回归](../libs/yuri-ui/test/mouse_dispatch_test.cppm) 模拟每 64 毫秒滚动 80 像素，每页 5 行、延迟 192 毫秒。追加 10 页后，176 帧的滚动位置与预先载入全部内容完全一致。[应用回归](../tests/verify.cpp) 检查普通窗口与窄窗下的列表边界，并逐像素比对追加 50 首前后的可见歌曲区域，排除长度会变化的滚动条。
 - [浅色跨页滚动](screens/scroll-light.png) · [深色列表](screens/scrolled.png) · [分页失败重试](screens/page-retry.png)
 
 ### 翻页对照

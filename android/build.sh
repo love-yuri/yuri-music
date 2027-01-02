@@ -183,7 +183,7 @@ for abi in $ABIS; do
 done
 
 # 编译 Pixel Journey 的 Activity 入口并生成 classes.dex
-"$KOTLINC" "$ROOT/libs/pixel-journey/android/kotlin" -jvm-target 17 -cp "$PLATFORM_JAR" \
+"$KOTLINC" "$ROOT/libs/yuri-ui/android/kotlin" -jvm-target 17 -cp "$PLATFORM_JAR" \
   -no-reflect -include-runtime -d "$BUILD_DIR/activity.jar"
 "$BUILD_TOOLS/d8" --min-api "$API_LEVEL" --lib "$PLATFORM_JAR" --output "$BUILD_DIR" \
   "$BUILD_DIR/activity.jar"

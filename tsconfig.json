@@ -1,10 +1,10 @@
 {
-  "extends": "./libs/pixel-journey/tsconfig.json",
+  "extends": "./libs/yuri-ui/tsconfig.json",
   "compilerOptions": {
     "composite": false,
     "noEmit": true,
     "paths": {
-      "yuri-ui": ["./libs/pixel-journey/types/yuri-ui.d.ts"],
+      "yuri-ui": ["./libs/yuri-ui/types/yuri-ui.d.ts"],
       "@app/*": ["./generated/types/app-*"],
       "@yuri/*": ["./generated/types/yuri-*"]
     }
@@ -15,6 +15,6 @@
   "include": [
     "src/**/*.vue",
     "generated/types/**/*.d.ts",
-    "./libs/pixel-journey/types/**/*.d.ts"
+    "./libs/yuri-ui/types/**/*.d.ts"
   ]
 }

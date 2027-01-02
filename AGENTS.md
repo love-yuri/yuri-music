@@ -13,7 +13,8 @@ the complete `resources/` tree beside the executable. Platform dependency setup 
 
 ## Build, Test, and Development Commands
 
-Initialize dependencies before the first build:
+If `libs/yuri-ui` is a local junction to a shared checkout, initialize only
+`libs/qq-music-api` and skip the recursive update below. For a fresh clone, initialize both dependencies.
 
 ```bash
 git submodule update --init --recursive
@@ -25,12 +26,12 @@ cmake --build build
 CMake 4.0+, Ninja, and a compiler with C++23 module support are required (Clang 19+ on
 Linux; MSVC 19.38+ or GCC 15+ where supported). The build also expects the external
 `yuri_lib` target and 64-bit BASS libraries described by `cmake/bass.cmake`. Platform and
-renderer dependencies come with `libs/pixel-journey` (Vulkan SDK, FreeType, Fontconfig,
+renderer dependencies come with `libs/yuri-ui` (Vulkan SDK, FreeType, Fontconfig,
 libpng, libjpeg-turbo, expat, waylandpp and xkbcommon on Linux; Direct3D 11 and DXGI from the
 Windows SDK). Use `cmake --build build --clean-first` after module dependency changes.
 
-The framework's own tests are built and registered by the `libs/pixel-journey` subdirectory; run
-them with `ctest --test-dir build/libs/pixel-journey --output-on-failure` (`mouse_dispatch_test`
+The framework's own tests are built and registered by the `libs/yuri-ui` subdirectory; run
+them with `ctest --test-dir build/libs/yuri-ui --output-on-failure` (`mouse_dispatch_test`
 needs no display, `graphics_test` needs a GPU). `vbox_stretch_yields_height` and
 `property_thread_hop` have failed independently of this app. The Windows offline suite uses
 `scripts/check.ps1` and replaces the generated entry with `tests/verify.cpp` when

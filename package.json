@@ -1,5 +1,5 @@
 {
   "name": "yuri-music",
   "private": true,
-  "web-types": "./libs/pixel-journey/web-types.json"
+  "web-types": "./libs/yuri-ui/web-types.json"
 }
