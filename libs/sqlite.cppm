@@ -22,16 +22,11 @@ class Query;
 export class Database {
 public:
   /**
-   * 打开或创建项目数据库，版本低于目标时执行 SQL 脚本。
+   * 打开或创建数据库，执行可重复运行的初始化脚本。
    * @param file 数据库文件路径
-   * @param init_script 创建或升级表并设置 PRAGMA user_version 的 SQL 文本
-   * @param schema_version 目标数据库版本
+   * @param init_script 创建所需表、索引和触发器的 SQL 文本
    */
-  explicit Database(
-    const std::filesystem::path &file,
-    std::string_view init_script,
-    std::int64_t schema_version = 1
-  );
+  explicit Database(const std::filesystem::path &file, std::string_view init_script);
 
   /**
    * 执行一条无结果的 SQL 语句。
@@ -547,29 +542,9 @@ T read_struct(
   )... };
 }
 
-Database::Database(
-  const std::filesystem::path &file,
-  const std::string_view init_script,
-  const std::int64_t schema_version
-) : connection_(open_connection(file)) {
-  if (query_integer("PRAGMA user_version") >= schema_version) {
-    return;
-  }
-
-  // 取得写锁后再次检查版本，避免两个进程同时升级。
-  execute_script("BEGIN IMMEDIATE");
-  try {
-    if (query_integer("PRAGMA user_version") < schema_version) {
-      execute_script(init_script);
-      if (query_integer("PRAGMA user_version") < schema_version) {
-        throw std::runtime_error("SQLite 初始化脚本未设置目标数据库版本");
-      }
-    }
-    execute_script("COMMIT");
-  } catch (...) {
-    sqlite3_exec(connection_.get(), "ROLLBACK", nullptr, nullptr, nullptr);
-    throw;
-  }
+Database::Database(const std::filesystem::path &file, const std::string_view init_script) :
+  connection_(open_connection(file)) {
+  execute_script(init_script);
 }
 
 void Database::execute(
@@ -774,8 +749,8 @@ std::pair<std::string, std::vector<Value>> Query<T>::build_select() const {
  * @return 项目数据库连接
  */
 export Database *instance() {
-  constexpr std::int64_t kSchemaVersion = 6; // 按属性名存储全局配置
   constexpr std::string_view kInitScript = R"sql(
+BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS song_cache (
   mid TEXT NOT NULL,
   format TEXT NOT NULL,
@@ -784,22 +759,22 @@ CREATE TABLE IF NOT EXISTS song_cache (
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS user (
-    qq          TEXT    NOT NULL PRIMARY KEY,     -- QQ 号
-    cookie      TEXT    NOT NULL DEFAULT '',
-    nick_name   TEXT    NOT NULL DEFAULT '',
-    avatar_url  TEXT    NOT NULL DEFAULT '',
-    expires_at  INTEGER NOT NULL                  -- 有效期时间（Unix 时间戳，秒）
+  qq           TEXT    NOT NULL PRIMARY KEY,
+  cookie       TEXT    NOT NULL DEFAULT '',
+  nick_name    TEXT    NOT NULL DEFAULT '',
+  avatar_url   TEXT    NOT NULL DEFAULT '',
+  expires_at   INTEGER NOT NULL,           -- 凭据到期时间（Unix 秒）
+  refreshed_at INTEGER NOT NULL DEFAULT 0  -- 上次成功续期时间，0 表示尚未续期
 );
 
-DROP TABLE IF EXISTS setting;
-CREATE TABLE setting (
+CREATE TABLE IF NOT EXISTS setting (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 ) WITHOUT ROWID;
 
-PRAGMA user_version = 6;
+COMMIT;
 )sql";
-  static Database instance("yuri-music.db", kInitScript, kSchemaVersion); // 项目数据库服务
+  static Database instance("yuri-music.db", kInitScript); // 项目数据库服务
   return &instance;
 }
 
