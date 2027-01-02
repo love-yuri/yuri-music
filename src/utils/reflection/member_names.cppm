@@ -23,7 +23,7 @@ import :tie;
 #elif defined(__GNUC__) || defined(__clang__)
 #define FUNCTION_SIGNATURE __PRETTY_FUNCTION__
 #else
-#warning("暂未支持非msvc、gcc、clang以外的编译器")
+#warning ("暂未支持非msvc、gcc、clang以外的编译器")
 #endif
 
 /**
@@ -46,7 +46,7 @@ struct ptr_t final {
 template <std::size_t N, std::size_t Total, typename T>
 consteval auto get_ptr(T &&t) noexcept {
   auto &p = std::get<N>(yuri::reflection::tie<T, Total>(t));
-  return ptr_t<std::remove_cvref_t<decltype(p)>>{&p};
+  return ptr_t<std::remove_cvref_t<decltype(p)>> { &p };
 }
 
 /* string_view n_pos */
@@ -110,7 +110,7 @@ template <typename T>
 #if defined(_MSC_VER)
 extern constexpr T external;
 #elif defined(__GNUC__) || defined(__clang__)
-inline constexpr T external{};
+inline constexpr T external {};
 #endif
 
 /**
@@ -122,12 +122,9 @@ template <typename T, std::size_t N = count_members_fn<T>()>
 consteval std::array<std::string_view, N> member_names() {
   using TType = std::remove_volatile_t<T>;
   return [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-    return std::array<std::string_view, N> {
-      member_name<get_ptr<Is, N>(external<TType>)>()...
-    };
-  }(std::make_index_sequence<N>{});
+    return std::array<std::string_view, N> { member_name<get_ptr<Is, N>(external<TType>)>()... };
+  }(std::make_index_sequence<N> {});
 }
-
 
 /**
  * 导出成员
@@ -155,4 +152,4 @@ constexpr auto get_names = [] {
   return member_names<T>();
 }();
 
-}
+} // namespace yuri::reflection

@@ -102,7 +102,14 @@ AlbumPalette AlbumPalette::extract(const ImagePtr &image) {
     return {
       0xff10141b,
       { 0xff455368, 0xff675f59, 0xff788196 },
-      { 0xff88b8ed, 0xffbae1f5, 0xfff8f8f3, 0xffffdfbc, 0xffdeab9f, }, };
+      {
+        0xff88b8ed,
+        0xffbae1f5,
+        0xfff8f8f3,
+        0xffffdfbc,
+        0xffdeab9f,
+      },
+    };
   }
   const auto &main = *std::ranges::max_element(bins, {}, &HueBin::weight);
   const auto primary = std::atan2(main.y, main.x);

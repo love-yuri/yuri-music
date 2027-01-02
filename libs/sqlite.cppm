@@ -757,7 +757,14 @@ std::pair<std::string, std::vector<Value>> Query<T>::build_select() const {
     sql += quote_identifier(condition.column);
     sql += condition.comparison;
     sql += '?';
-    values.push_back(std::visit([](const auto &item) -> Value { return item; }, condition.value));
+    values.push_back(
+      std::visit(
+        [](const auto &item) -> Value {
+          return item;
+        },
+        condition.value
+      )
+    );
   }
   return { std::move(sql), std::move(values) };
 }

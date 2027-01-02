@@ -158,7 +158,7 @@ private:
   std::chrono::steady_clock::time_point ignore_click_until_;         // 合成事件忽略截止时间
   std::atomic<std::shared_ptr<LyricSnapshot>> lyrics_;               // 当前歌曲的歌词快照
   std::jthread worker_;                                              // D-Bus 托盘线程
-  Scope scope_;                                                        // 事件连接作用域，最后析构
+  Scope scope_;                                                      // 事件连接作用域，最后析构
 };
 
 std::string tray_icon_name() {
@@ -202,7 +202,9 @@ GVariant *menu_layout(const gint id, const gint depth, GVariant *const names) {
 
 LinuxTray::LinuxTray(std::function<void()> on_activate, std::function<void()> on_exit) :
   on_activate_(std::move(on_activate)), on_exit_(std::move(on_exit)), lyrics_(),
-  worker_([this](const std::stop_token stop) { run(stop); }) {
+  worker_([this](const std::stop_token stop) {
+    run(stop);
+  }) {
   auto &audio = player::bass24_player();
   scope_.store(audio.song_changed.connect([this](const std::shared_ptr<const SongInfo> &song) {
     if (song) request_lyrics(song->mid);
@@ -276,15 +278,18 @@ void LinuxTray::run(const std::stop_token stop) {
             tray->handle_menu(method, parameters, invocation);
           }
         },
-      .get_property = [](
-                        GDBusConnection *,
-                        const gchar *,
-                        const gchar *,
-                        const gchar *,
-                        const gchar *property,
-                        GError **,
-                        const gpointer data
-                      ) { return static_cast<LinuxTray *>(data)->tray_property(property); },
+      .get_property =
+        [](
+          GDBusConnection *,
+          const gchar *,
+          const gchar *,
+          const gchar *,
+          const gchar *property,
+          GError **,
+          const gpointer data
+        ) {
+          return static_cast<LinuxTray *>(data)->tray_property(property);
+        },
     };
     auto *info = g_dbus_node_info_new_for_xml(kTrayXml, nullptr);
     const auto item = g_dbus_connection_register_object(

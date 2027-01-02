@@ -96,13 +96,13 @@ SongCache::store(std::string mid, const SongFileFormat format, std::string url) 
 /**
  * 全局缓存
  */
-export SongCache* instance() {
+export SongCache *instance() {
   using namespace sqlite;
   static SongCache instance { sqlite::instance(), "cache" };
   return &instance;
 }
 
 /* 不保证初始化 */
-export SongCache* song_cache = instance();
+export SongCache *song_cache = instance();
 
 } // namespace player
