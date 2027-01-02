@@ -4,6 +4,7 @@
   "services": [
     { "module": "music.artwork", "type": "music::ArtworkCache" },
     { "module": "music.stage", "type": "music::StageModel" },
+    { "module": "music.metrics", "type": "music::MonitorModel" },
     { "module": "music.library", "type": "music::Library" }
   ]
 }
